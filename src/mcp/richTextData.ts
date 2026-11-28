@@ -5,9 +5,8 @@
  */
 
 import type { Block, Field } from "payload";
-import { fieldAffectsData, tabHasName } from "payload/shared";
 import { toRichText } from "../lexical/view.js";
-import { rowFields } from "./rows.js";
+import { eachDataField } from "./dataFields.js";
 
 type Data = Record<string, unknown>;
 
@@ -21,41 +20,13 @@ type Walk = {
   kept: Set<unknown>;
 };
 
-const isObject = (value: unknown): value is Data =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-function walk(fields: Field[], data: Data, path: string, top: string | undefined, ctx: Walk) {
-  for (const field of fields) {
-    if (field.type === "tabs") {
-      for (const tab of field.tabs) {
-        if (!tabHasName(tab)) walk(tab.fields, data, path, top, ctx);
-        else if (isObject(data[tab.name])) {
-          walk(tab.fields, data[tab.name] as Data, `${path}${tab.name}.`, top ?? tab.name, ctx);
-        }
-      }
-      continue;
-    }
-    if (!fieldAffectsData(field)) {
-      if ("fields" in field) walk(field.fields, data, path, top, ctx);
-      continue;
-    }
-    if (!(field.name in data)) continue;
-    const value = data[field.name];
-    const here = `${path}${field.name}`;
-    const key = top ?? field.name;
-
-    if (field.type === "richText") {
-      if (ctx.convert && !ctx.kept.has(value)) data[field.name] = toRichText(value, here);
-      ctx.found.add(key);
-    } else if (field.type === "group" && isObject(value)) {
-      walk(field.fields, value, `${here}.`, key, ctx);
-    } else if ((field.type === "array" || field.type === "blocks") && Array.isArray(value)) {
-      value.forEach((row, index) => {
-        if (!isObject(row)) return;
-        walk(rowFields(field, ctx.configBlocks, row.blockType), row, `${here}.${index}.`, key, ctx);
-      });
-    }
-  }
+function walk(fields: Field[], data: Data, ctx: Walk) {
+  eachDataField(fields, data, ctx.configBlocks, (field, holder, path, top) => {
+    if (field.type !== "richText") return;
+    const value = holder[field.name];
+    if (ctx.convert && !ctx.kept.has(value)) holder[field.name] = toRichText(value, path);
+    ctx.found.add(top);
+  });
 }
 
 /**
@@ -70,7 +41,7 @@ export function hydrateRichText(
   kept: Set<unknown> = new Set(),
 ): string[] {
   const found = new Set<string>();
-  walk(fields, data, "", undefined, { configBlocks, found, convert: true, kept });
+  walk(fields, data, { configBlocks, found, convert: true, kept });
   return [...found];
 }
 
@@ -81,7 +52,7 @@ export function richTextFieldsIn(
   configBlocks: Block[] = [],
 ): string[] {
   const found = new Set<string>();
-  walk(fields, data, "", undefined, { configBlocks, found, convert: false, kept: new Set() });
+  walk(fields, data, { configBlocks, found, convert: false, kept: new Set() });
   return [...found];
 }
 

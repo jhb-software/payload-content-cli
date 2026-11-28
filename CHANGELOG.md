@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix: the MCP `find` reads relationships to several collections, `hasMany` relationships and `hasMany` texts and numbers inside an array addressed by `path` or named by `select`. Payload's Postgres and SQLite adapters left them out, so a stored value read as unset.
+- fix: the MCP `create` and `update` refuse a relationship or upload value its field can't store (a bare id where the field takes `{ relationTo, value }`, a `relationTo` it doesn't allow), naming the path and the shape it takes. Payload saved these as no value, as a draft and sometimes when publishing.
 - fix: the MCP `getBlockSchema` error for an unknown slug says `Did you mean "hero"?` for a single slug, and points to where the schema tree lists a field's allowed blocks instead of JSON keys the agent never sees.
 
 ## 0.6.0-beta.6

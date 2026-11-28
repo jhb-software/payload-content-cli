@@ -1,7 +1,7 @@
 ---
 title: "Relationships in arrays: read them back with path, refuse a shape that can't be stored"
 type: fix
-status: draft
+status: done
 ---
 
 # Relationships in arrays: read them back with `path`, refuse a shape that can't be stored
@@ -29,11 +29,12 @@ The same blind spot:
 
 ### Fix: name the leaves under every array
 
-A pure function `expandSelect(fields, select)` that rewrites every `true` covering an array into an object naming the array's fields, recursively:
+A pure function `selectFields(fields, select, configBlocks)` (`src/mcp/dataFields.ts`) that rewrites every `true` covering an array into an object naming the array's fields, recursively:
 
 - leaf → `true`
 - `array`, `group`, named `tab` → an object of its fields
 - `blocks` → `{ [blockSlug]: { …fields } }` for every block, since an array can sit inside a block
+- an exclude select becomes the include select of every field it leaves in
 
 Apply it to the select `path` builds, to a caller's `select`, and in `readStored`. The read stays as narrow as today. Reading the whole document and cutting the path would also work, but it reads every field on every `path` call and leaves a caller's `select` broken.
 
@@ -41,13 +42,13 @@ Keep the expansion until Payload fixes the array case upstream (see `plans/paylo
 
 ## 2. Write: refuse a relationship value its field can't store
 
-Nothing between the agent and Payload checks the shape of a relationship value. Before `create` and `update` write, walk `data` against the schema (at any depth, like `src/mcp/rows.ts`) and refuse:
+Nothing between the agent and Payload checks the shape of a relationship value. Before `create` and `update` write, walk `data` against the schema at any depth (`eachDataField` in `src/mcp/dataFields.ts`, shared with the rich-text walk) and refuse (`src/mcp/relationships.ts`):
 
 | Field | Accepted | Refused |
 | --- | --- | --- |
-| `relationTo` a list | `{ relationTo, value }`, `relationTo` one of the list | a bare id; an unknown `relationTo` |
-| `hasMany` | a list of the above | a single value |
-| `relationTo` one slug | an id | anything else; confirm first whether Payload also stores `{ relationTo, value }` here |
+| `relationTo` a list | `{ relationTo, value }`, `relationTo` one of the list, `value` an id or a populated document | a bare id; a `relationTo` the field doesn't allow (Payload drops it even when publishing) |
+| `relationTo` one slug | an id or a populated document | `{ relationTo, value }` (a database error as a draft) |
+| `hasMany` | a list of the above, or a single one (Payload wraps it) | |
 
 Relationship and upload fields alike, drafts and publishes alike: a publish already fails, but with `invalid relationships: <id> 0`, which doesn't say what to send. The refusal names the path and shows the accepted form, e.g. `Refused: links.0.page takes { "relationTo": "pages" | "categories", "value": <id> }, not a bare id.`
 
@@ -55,12 +56,13 @@ No existence check on the referenced document. That is a separate, wider change.
 
 ## Tests
 
-In `src/mcp/__tests__/find.test.ts` and `write.test.ts`, on the real-Payload SQLite harness. First confirm SQLite reproduces the read bug. It should, since the cause is in the shared Drizzle code; if it doesn't, the tests need a Postgres harness.
+`src/mcp/__tests__/relationships.test.ts`, on the real-Payload SQLite harness, which reproduces the read bug (the cause is in the Drizzle code SQLite and Postgres share).
 
 - `find` with `path` on an array returns a polymorphic relationship, a `hasMany` relationship and a `hasMany` text inside its rows, also one array deeper and inside a block.
 - `find` with a caller's `select: { arr: true }` returns the same.
 - A draft `update` with a bare id for a polymorphic relationship in an array row is refused with the accepted form, and the stored row is unchanged.
 - The `{ relationTo, value }` form is written and read back with `path`.
+- Rows as `find` shows them at depth 1 (populated documents) are written back.
 
 ## Docs
 

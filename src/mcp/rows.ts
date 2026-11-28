@@ -7,6 +7,7 @@
 
 import type { Block, Field } from "payload";
 import { fieldAffectsData, tabHasName } from "payload/shared";
+import { rowFields } from "./dataFields.js";
 
 export type LeftOutRows = {
   /** Dotted path to the field, e.g. `facts` or `sections.0.items`. */
@@ -22,20 +23,6 @@ const isObject = (value: unknown): value is Data =>
 
 const rowId = (row: unknown): string | number | undefined =>
   isObject(row) && (typeof row.id === "string" || typeof row.id === "number") ? row.id : undefined;
-
-export function rowFields(
-  field: Extract<Field, { type: "array" | "blocks" }>,
-  configBlocks: Block[],
-  blockType: unknown,
-): Field[] {
-  if (field.type === "array") return field.fields;
-  const slug = (block: Block | string) => (typeof block === "string" ? block : block.slug);
-  const ref = [...(field.blockReferences ?? []), ...field.blocks].find(
-    (block) => slug(block) === blockType,
-  );
-  const block = typeof ref === "string" ? configBlocks.find((b) => b.slug === ref) : ref;
-  return block?.fields ?? [];
-}
 
 type Rows = Extract<Field, { type: "array" | "blocks" }>;
 

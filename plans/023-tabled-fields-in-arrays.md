@@ -38,7 +38,7 @@ A pure function `selectFields(fields, select, configBlocks)` (`src/mcp/dataField
 
 Apply it to the select `path` builds, to a caller's `select`, and in `readStored`. The read stays as narrow as today. Reading the whole document and cutting the path would also work, but it reads every field on every `path` call and leaves a caller's `select` broken.
 
-Keep the expansion until Payload fixes the array case upstream (see `plans/payload-issue-array-select-tabled-fields.md`), then drop it and raise the Payload floor.
+Keep the expansion until Payload fixes the array case upstream ([payloadcms/payload#20079](https://github.com/payloadcms/payload/issues/20079)), then drop it and raise the Payload floor.
 
 ## 2. Write: refuse a relationship value its field can't store
 

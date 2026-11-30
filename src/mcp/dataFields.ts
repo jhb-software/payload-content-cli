@@ -84,6 +84,7 @@ type Mode = "include" | "exclude";
  * left in by an exclude select) without the values its rows keep in side
  * tables: relationships to several collections, `hasMany` relationships,
  * texts and numbers. A select that names the array's fields reads them.
+ * Drop once payloadcms/payload#20079 is fixed in the lowest supported Payload.
  */
 export function selectFields(
   fields: Field[],

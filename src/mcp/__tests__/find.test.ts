@@ -123,6 +123,15 @@ describe("find", () => {
     });
   });
 
+  it("keeps a global's globalType when a select leaves fields out", async () => {
+    await payload.updateGlobal({ slug: "footer", data: { note: "Hello" } as never });
+
+    const result = await find({ collection: "globals/footer", select: { note: false } });
+
+    expect(result.globalType).toBe("footer");
+    expect(result.note).toBeUndefined();
+  });
+
   it("says when a document doesn't exist", async () => {
     expect(await find({ collection: "posts", id: 999999 })).toEqual({
       error: 'No posts document with id "999999".',

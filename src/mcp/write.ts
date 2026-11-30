@@ -1,4 +1,4 @@
-import type { PayloadRequest, SelectType, Where } from "payload";
+import type { PayloadRequest, Where } from "payload";
 import { z } from "zod/v3";
 import { restoreOutlines } from "../lexical/view.js";
 import { ALLOW_SHARED_ROW_REPLACEMENT, isSharedRowRefusal } from "../plugin/preserveSharedRows.js";
@@ -12,6 +12,8 @@ import {
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { hydrateRichText, objectsIn, richTextFieldsIn } from "./richTextData.js";
 import { findAddedProblem } from "./richTextChecks.js";
+import { selectFields } from "./dataFields.js";
+import { relationshipRefusal } from "./relationships.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
 import { errorMessage, hasDrafts, openTarget, type EntityConfig, type Target } from "./target.js";
 
@@ -124,6 +126,7 @@ function withOutlinesRestored(
 async function readStored(
   req: PayloadRequest,
   target: Target,
+  config: EntityConfig,
   id: Id | undefined,
   locale: string | undefined,
   data: Record<string, unknown>,
@@ -133,7 +136,11 @@ async function readStored(
     draft: true,
     locale,
     fallbackLocale: false,
-    select: Object.fromEntries(Object.keys(data).map((key) => [key, true])) as SelectType,
+    select: selectFields(
+      config.fields,
+      Object.fromEntries(Object.keys(data).map((key) => [key, true])),
+      req.payload.config.blocks ?? [],
+    ),
     overrideAccess: false,
     req,
   } as const;
@@ -213,6 +220,8 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
           locale: parsed.locale,
         });
         const data = withOutlinesRestored(requireData(parsed.data), undefined);
+        const shape = relationshipRefusal(config.fields, data, req.payload.config.blocks);
+        if (shape) return errorResult(shape);
         const problem = await prepareRichText(req, target, config, data, undefined);
         if (problem) return errorResult(problem);
         // `draft: false` alone never publishes; `_status` has to say so.
@@ -293,7 +302,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           (holdsStringList(sent) ||
             findRowFields(config.fields, sent, blocks).length > 0 ||
             richTextFieldsIn(config.fields, sent, blocks).length > 0)
-            ? await readStored(req, target, id, locale, sent)
+            ? await readStored(req, target, config, id, locale, sent)
             : undefined;
         if (stored) restoreBlockTypes(config.fields, sent, stored, blocks);
         const refusal = parsed.replaceRows
@@ -301,6 +310,8 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           : rowsRefusal(req, config, sent, stored, bulk);
         if (refusal) return errorResult(refusal);
         const data = withOutlinesRestored(sent, stored);
+        const shape = relationshipRefusal(config.fields, data, blocks);
+        if (shape) return errorResult(shape);
         const problem = await prepareRichText(req, target, config, data, stored);
         if (problem) return errorResult(problem);
         if (drafts) data._status = draft ? "draft" : "published";

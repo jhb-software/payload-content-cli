@@ -3,6 +3,7 @@ import { z } from "zod/v3";
 import { LexicalError, readAtPath, searchRichText } from "../lexical/index.js";
 import { outlineRichText } from "../lexical/view.js";
 import { getEntitySchema, type FieldSchema } from "../plugin/index.js";
+import { selectFields } from "./dataFields.js";
 import { explainMissingPath } from "./missingPath.js";
 import { jsonObject, pickLocale, toObject, type McpContentToolsOptions } from "./options.js";
 import { errorResult, jsonResult, type McpTool } from "./result.js";
@@ -68,7 +69,7 @@ export function findTool(options: McpContentToolsOptions = {}): McpTool {
         const parsed = argsSchema.parse(args);
         const { collection, id, path, text } = parsed;
         const paths = path === undefined ? [] : Array.isArray(path) ? path : [path];
-        const { target } = await openTarget(req, options, collection, id);
+        const { target, config } = await openTarget(req, options, collection, id);
         const one = target.kind === "global" || id !== undefined;
         if ((path !== undefined || text !== undefined) && !one) {
           return errorResult("path and text read one document: pass id, or address a global.");
@@ -94,8 +95,18 @@ export function findTool(options: McpContentToolsOptions = {}): McpTool {
           locale,
           // A path needs only its field.
           select: paths.length
-            ? (Object.fromEntries(paths.map((p) => [p.split(".")[0], true])) as SelectType)
-            : select,
+            ? selectFields(
+                config.fields,
+                Object.fromEntries(paths.map((p) => [p.split(".")[0], true])),
+                req.payload.config.blocks ?? [],
+              )
+            : select &&
+              selectFields(
+                config.fields,
+                select,
+                req.payload.config.blocks ?? [],
+                target.kind === "global" ? ["globalType"] : [],
+              ),
           overrideAccess: false,
           req,
         };

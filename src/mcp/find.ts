@@ -100,7 +100,13 @@ export function findTool(options: McpContentToolsOptions = {}): McpTool {
                 Object.fromEntries(paths.map((p) => [p.split(".")[0], true])),
                 req.payload.config.blocks ?? [],
               )
-            : select && selectFields(config.fields, select, req.payload.config.blocks ?? []),
+            : select &&
+              selectFields(
+                config.fields,
+                select,
+                req.payload.config.blocks ?? [],
+                target.kind === "global" ? ["globalType"] : [],
+              ),
           overrideAccess: false,
           req,
         };

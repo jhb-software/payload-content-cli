@@ -6,12 +6,9 @@
  */
 
 import type { Block, Field, FieldAffectingData } from "payload";
-import { eachDataField } from "./dataFields.js";
+import { eachDataField, isObject } from "./dataFields.js";
 
 type Relationship = Extract<FieldAffectingData, { type: "relationship" | "upload" }>;
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isId = (value: unknown) => typeof value === "string" || typeof value === "number";
 
@@ -32,7 +29,8 @@ function problem(field: Relationship, value: unknown, path: string): string | un
   if (!field.relationTo.includes(String(value.relationTo))) {
     return `${path} takes ${form}, not relationTo ${JSON.stringify(value.relationTo)}.`;
   }
-  return isDocument(value.value) ? undefined : `${path} takes ${form}.`;
+  // A null value clears the field, as a plain null does.
+  return value.value === null || isDocument(value.value) ? undefined : `${path} takes ${form}.`;
 }
 
 /** Why `data` may not be written: a relationship value in a shape its field can't store. */

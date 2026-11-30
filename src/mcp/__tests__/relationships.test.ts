@@ -235,6 +235,20 @@ describe("relationship values in writes", () => {
     });
   });
 
+  it("clears a relationship sent as relationTo with a null value", async () => {
+    const doc = await menu();
+    const [row] = await find({ collection: "menus", id: doc.id, path: "links" });
+
+    const result = await update({
+      collection: "menus",
+      id: doc.id,
+      data: { links: [{ id: row.id, page: { relationTo: "pages", value: null } }] },
+    });
+
+    expect(result).toEqual({ id: doc.id, status: "draft" });
+    expect(await find({ collection: "menus", id: doc.id, path: "links.0.page" })).toBeNull();
+  });
+
   it("takes the rows back as find shows them with populated documents", async () => {
     const doc = await menu();
     const populated = await find({ collection: "menus", id: doc.id, depth: 1 });

@@ -7,7 +7,7 @@
 
 import type { Block, Field } from "payload";
 import { fieldAffectsData, tabHasName } from "payload/shared";
-import { rowFields } from "./dataFields.js";
+import { isObject, rowFields } from "./dataFields.js";
 
 export type LeftOutRows = {
   /** Dotted path to the field, e.g. `facts` or `sections.0.items`. */
@@ -17,9 +17,6 @@ export type LeftOutRows = {
 };
 
 type Data = Record<string, unknown>;
-
-const isObject = (value: unknown): value is Data =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const rowId = (row: unknown): string | number | undefined =>
   isObject(row) && (typeof row.id === "string" || typeof row.id === "number") ? row.id : undefined;

@@ -23,11 +23,11 @@
     "cross-env": "^10.1.0",
     "dotenv": "18.0.10",
     "graphql": "^16.15.0",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "payload": "3.93.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat!: the MCP `updateRichText` requires `edits` and no longer takes the deprecated single `path`, `operation`, `value` and `text`, nor answers with a single edit's `count` and `note`. A client still on the old schema gets an error naming `edits`.
 - fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`, which clients and directory reviews read as untyped.
 
 ## 0.6.0-beta.7

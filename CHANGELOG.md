@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`, which clients and directory reviews read as untyped.
+- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`.
 
 ## 0.6.0-beta.7
 

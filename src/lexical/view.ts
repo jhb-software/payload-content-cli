@@ -142,6 +142,24 @@ const DEFAULTS: Record<string, unknown[]> = {
   textStyle: [""],
 };
 
+/**
+ * A value as JSON with sorted keys and without default properties, so a node
+ * read, stripped and written back compares equal to the one stored.
+ */
+export function canonicalJson(value: unknown): string {
+  const canonical = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (!isRecord(item)) return item;
+    return Object.fromEntries(
+      Object.keys(item)
+        .filter((key) => !DEFAULTS[key]?.includes(item[key]))
+        .sort()
+        .map((key) => [key, canonical(item[key])]),
+    );
+  };
+  return JSON.stringify(canonical(value));
+}
+
 /** A node as an agent reads it: no default properties, nested rich text as an outline. */
 function viewNode(node: LexicalNode, path: string): LexicalNode {
   const view: Record<string, unknown> = {};
@@ -212,8 +230,7 @@ export function hydrateNode(input: LexicalNode): LexicalNode {
   } else if (Array.isArray(node.children)) {
     Object.assign(node, { ...ELEMENT_DEFAULTS, ...node });
     if (node.type === "paragraph") Object.assign(node, { textFormat: 0, textStyle: "", ...node });
-    // Children may be shorthand too, e.g. `{type: "listitem", text}`.
-    node.children = (node.children as unknown[]).map(toNode);
+    node.children = (node.children as LexicalNode[]).map((child) => hydrateNode(expandText(child)));
   }
   if (node.type === "list") hydrateList(node);
   if (node.type === "block" || node.type === "upload") node.format ??= "";
@@ -227,6 +244,20 @@ export function hydrateNode(input: LexicalNode): LexicalNode {
   return node as LexicalNode;
 }
 
+/** Element nodes whose children are text, so `text` may stand in for them. */
+const TEXT_ELEMENTS = new Set(["paragraph", "heading", "quote", "listitem", "link", "autolink"]);
+
+/**
+ * A child given as `{type: "listitem", text}`, with its text as a text node.
+ * Only for elements known to hold text: a custom node's own `text` stays.
+ */
+function expandText(child: LexicalNode): LexicalNode {
+  if (!TEXT_ELEMENTS.has(child.type) || child.children !== undefined) return child;
+  if (typeof child.text !== "string") return child;
+  const { text, ...rest } = child;
+  return { ...rest, children: [{ type: "text", text }] } as LexicalNode;
+}
+
 const LIST_TAGS: Record<string, string> = { bullet: "ul", number: "ol", check: "ul" };
 
 /**
@@ -237,9 +268,17 @@ function hydrateList(node: Record<string, unknown>): void {
   if (typeof node.listType === "string") node.tag ??= LIST_TAGS[node.listType];
   node.start ??= 1;
   if (!Array.isArray(node.children)) return;
-  node.children = node.children.map((item: Record<string, unknown>, i: number) =>
-    item.type === "listitem" && item.value === undefined ? { ...item, value: i + 1 } : item,
-  );
+  // As Lexical numbers them: from `start`, an item that only wraps a nested
+  // list taking the number of the item after it.
+  let next = typeof node.start === "number" ? node.start : 1;
+  node.children = node.children.map((item: Record<string, unknown>) => {
+    if (item.type !== "listitem") return item;
+    const children = Array.isArray(item.children) ? item.children : [];
+    const wrapsList = children.length > 0 && children.every((child) => child?.type === "list");
+    const numbered = item.value === undefined ? { ...item, value: next } : item;
+    if (!wrapsList) next = (numbered.value as number) + 1;
+    return numbered;
+  });
 }
 
 const ROOT_DEFAULTS = { type: "root", direction: "ltr", format: "", indent: 0, version: 1 };

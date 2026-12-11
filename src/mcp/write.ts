@@ -342,6 +342,8 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         };
 
         const refused = (err: unknown) => {
+          // Answered below, with how to replace the rows on purpose.
+          if (isSharedRowRefusal(err)) throw err;
           throw new Error(writeErrorMessage(err, req, { locale, publish: drafts && !draft }));
         };
         if (target.kind === "global") {

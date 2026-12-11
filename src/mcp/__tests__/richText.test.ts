@@ -4,11 +4,17 @@
  */
 
 import { sqliteAdapter } from "@payloadcms/db-sqlite";
-import { BlocksFeature, lexicalEditor } from "@payloadcms/richtext-lexical";
+import { BlocksFeature, HeadingFeature, lexicalEditor } from "@payloadcms/richtext-lexical";
 import { buildConfig, createLocalReq, getPayload, type Payload } from "payload";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod/v3";
-import { buildBlock, buildInternalLink, buildParagraph, buildText } from "../../lexical/nodes.js";
+import {
+  buildBlock,
+  buildHeading,
+  buildInternalLink,
+  buildParagraph,
+  buildText,
+} from "../../lexical/nodes.js";
 import { createMcpContentTools, type McpContentToolsOptions } from "../index.js";
 import { toolNamed } from "./payload.js";
 
@@ -59,6 +65,23 @@ beforeAll(async () => {
           access: open,
           versions: { drafts: true },
           fields: [{ name: "content", type: "richText", localized: true, editor }],
+        },
+        {
+          slug: "briefs",
+          access: open,
+          versions: { drafts: true },
+          fields: [
+            {
+              name: "content",
+              type: "richText",
+              editor: lexicalEditor({
+                features: ({ defaultFeatures }) => [
+                  ...defaultFeatures.filter((feature) => feature.key !== "heading"),
+                  HeadingFeature({ enabledHeadingSizes: ["h2", "h3"] }),
+                ],
+              }),
+            },
+          ],
         },
         {
           slug: "guides",
@@ -524,6 +547,30 @@ describe("create and update with rich text", () => {
         'content.0: tag "h9" is not a heading size here; use "h1", "h2", "h3", "h4", "h5" or "h6".',
     });
     expect(nested.error).toMatch(/^content\.1\.fields\.body\.0: tag "h9"/);
+  });
+
+  it("keeps a stored node the editor no longer takes when the write leaves it as it was", async () => {
+    const brief = await payload.create({
+      collection: "briefs",
+      data: { content: richText(buildHeading("Old", "h1")) } as never,
+      draft: true,
+    });
+    const stored = await payload.findByID({ collection: "briefs", id: brief.id, draft: true });
+    const [heading] = (stored.content as { root: { children: unknown[] } }).root.children;
+    const { children: _, ...asRead } = heading as Record<string, unknown>;
+
+    const result = await tool("update", {
+      collection: "briefs",
+      id: brief.id,
+      data: {
+        content: [
+          { ...asRead, children: [{ type: "text", text: "Old" }] },
+          { type: "p", text: "New" },
+        ],
+      },
+    });
+
+    expect(result).toEqual({ id: brief.id, status: "draft" });
   });
 
   it("takes a list node given only its listType and items as text, filling in what publishing checks", async () => {

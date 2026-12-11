@@ -2,6 +2,7 @@
 
 import type { PayloadRequest, SanitizedCollectionConfig, SanitizedGlobalConfig } from "payload";
 import { listReadableEntities } from "../plugin/index.js";
+import { isSharedRowRefusal } from "../plugin/preserveSharedRows.js";
 import type { McpContentToolsOptions } from "./options.js";
 
 export const GLOBAL_PREFIX = "globals/";
@@ -103,7 +104,8 @@ export function writeErrorMessage(
   write: { locale?: string; publish: boolean },
 ): string {
   const errors = fieldErrors(err);
-  if (!errors) return errorMessage(err);
+  // Its own message says what to do; it isn't a field to fill in.
+  if (!errors || isSharedRowRefusal(err)) return errorMessage(err);
   const required = req.t("validation:required");
   const problems = errors.map(({ path, message }) =>
     message === required ? `${path} is required` : `${path}: ${message.replace(/\.$/, "")}`,

@@ -5,6 +5,7 @@ import {
   type FieldSchema,
   type LexicalFeatureSummary,
 } from "../plugin/index.js";
+import { canonicalJson } from "../lexical/view.js";
 import { hasDrafts, type Target } from "./target.js";
 
 /** `{relationTo, value}` pairs anywhere in a value: link targets, upload nodes, polymorphic relationships. */
@@ -122,12 +123,12 @@ function nodeProblem(
   return undefined;
 }
 
-/** Every node in a value, as JSON, so nodes an edit kept as they were can be told apart. */
+/** Every node in a value, as canonical JSON, so nodes an edit kept as they were can be told apart. */
 function nodesIn(value: unknown, found = new Set<string>()): Set<string> {
   if (Array.isArray(value)) {
     for (const item of value) nodesIn(item, found);
   } else if (isRecord(value)) {
-    if (typeof value.type === "string") found.add(JSON.stringify(value));
+    if (typeof value.type === "string") found.add(canonicalJson(value));
     for (const item of Object.values(value)) nodesIn(item, found);
   }
   return found;
@@ -168,7 +169,7 @@ async function findInvalidNode(
     const features = field.lexicalFeatures;
     for (const [i, node] of nodes.entries()) {
       const here = `${path}.${i}`;
-      if (!isRecord(node) || existingNodes.has(JSON.stringify(node))) continue;
+      if (!isRecord(node) || existingNodes.has(canonicalJson(node))) continue;
       const problem = features && nodeProblem(node, features);
       if (problem) return `${here}: ${problem}`;
       if (isBlockNode(node)) {

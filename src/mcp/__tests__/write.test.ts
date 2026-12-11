@@ -18,6 +18,37 @@ beforeAll(async () => {
           { name: "slug", type: "text" },
         ],
       },
+      {
+        slug: "events",
+        access: open,
+        versions: { drafts: { localizeStatus: true } },
+        fields: [
+          {
+            type: "tabs",
+            tabs: [
+              {
+                label: "Content",
+                fields: [
+                  { name: "title", label: "Title", type: "text", required: true, localized: true },
+                  {
+                    name: "teaser",
+                    label: "Teaser",
+                    type: "text",
+                    required: true,
+                    localized: true,
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            name: "slug",
+            label: "Slug",
+            type: "text",
+            validate: (value: unknown) => (value ? true : "The slug is required."),
+          },
+        ],
+      },
       { slug: "authors", access: open, fields: [{ name: "name", type: "text" }] },
       {
         slug: "notes",
@@ -320,6 +351,43 @@ describe("update", () => {
       payload.findByID({ collection: "notes", id, draft: false, locale, depth: 0 });
     expect((await live("de")).title).toBe("Neu");
     expect((await live("en")).title).toBe("Live");
+  });
+
+  it("names what a publish lacks by path, and the locale it published, not the admin labels", async () => {
+    const { id } = await payload.create({
+      collection: "events",
+      data: { title: "Launch", teaser: "Soon", slug: "launch", _status: "published" } as never,
+      locale: "en",
+    });
+    await payload.update({
+      collection: "events",
+      id,
+      data: { slug: "" } as never,
+      draft: true,
+      locale: "en",
+    });
+
+    const result = await tool("update", {
+      collection: "events",
+      id,
+      locale: "de",
+      data: {},
+      draft: false,
+    });
+
+    expect(result).toEqual({
+      error:
+        'Not published in de: title is required; teaser is required; slug: The slug is required. Write them with locale "de" as a draft, then publish again.',
+    });
+  });
+
+  it("names the default locale when a publish without one fails", async () => {
+    const result = await tool("create", { collection: "posts", data: { slug: "x" }, draft: false });
+
+    expect(result).toEqual({
+      error:
+        'Not published in en: title is required. Write it with locale "en" as a draft, then publish again.',
+    });
   });
 
   it("answers with the message of a locale the app's resolveLocale refuses", async () => {

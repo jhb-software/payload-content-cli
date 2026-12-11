@@ -81,3 +81,38 @@ export function errorMessage(err: unknown): string {
     .filter(Boolean);
   return details.length ? `${err.message} (${details.join("; ")})` : err.message;
 }
+
+/** The per-field errors of a Payload `ValidationError`, or undefined for any other error. */
+function fieldErrors(err: unknown): { path: string; message: string }[] | undefined {
+  const errors = (err as { data?: { errors?: unknown } } | undefined)?.data?.errors;
+  if (!Array.isArray(errors) || errors.length === 0) return undefined;
+  return errors.map((entry: { path?: unknown; message?: unknown }) => ({
+    path: String(entry?.path ?? ""),
+    message: String(entry?.message ?? ""),
+  }));
+}
+
+/**
+ * Why a write failed. A refused validation names each field by the path the
+ * agent writes it at (Payload's own message names admin labels and tabs), and
+ * the locale it was for: a publish validates one locale.
+ */
+export function writeErrorMessage(
+  err: unknown,
+  req: PayloadRequest,
+  write: { locale?: string; publish: boolean },
+): string {
+  const errors = fieldErrors(err);
+  if (!errors) return errorMessage(err);
+  const required = req.t("validation:required");
+  const problems = errors.map(({ path, message }) =>
+    message === required ? `${path} is required` : `${path}: ${message.replace(/\.$/, "")}`,
+  );
+  const localization = req.payload.config.localization;
+  const locale = localization ? (write.locale ?? localization.defaultLocale) : undefined;
+  const lead = `${write.publish ? "Not published" : "Not saved"}${locale ? ` in ${locale}` : ""}`;
+  const next = write.publish
+    ? ` Write ${errors.length === 1 ? "it" : "them"}${locale ? ` with locale "${locale}"` : ""} as a draft, then publish again.`
+    : "";
+  return `${lead}: ${problems.join("; ")}.${next}`;
+}

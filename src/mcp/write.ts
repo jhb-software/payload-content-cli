@@ -15,7 +15,14 @@ import { findAddedProblem } from "./richTextChecks.js";
 import { selectFields } from "./dataFields.js";
 import { relationshipRefusal } from "./relationships.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
-import { errorMessage, hasDrafts, openTarget, type EntityConfig, type Target } from "./target.js";
+import {
+  errorMessage,
+  hasDrafts,
+  openTarget,
+  writeErrorMessage,
+  type EntityConfig,
+  type Target,
+} from "./target.js";
 
 const collectionArg = z
   .string()
@@ -227,16 +234,20 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
         // `draft: false` alone never publishes; `_status` has to say so.
         if (drafts) data._status = draft ? "draft" : "published";
 
-        const doc = await req.payload.create({
-          collection: target.slug,
-          data,
-          draft,
-          locale,
-          depth: 0,
-          select: {},
-          overrideAccess: false,
-          req,
-        });
+        const doc = await req.payload
+          .create({
+            collection: target.slug,
+            data,
+            draft,
+            locale,
+            depth: 0,
+            select: {},
+            overrideAccess: false,
+            req,
+          })
+          .catch((err: unknown) => {
+            throw new Error(writeErrorMessage(err, req, { locale, publish: drafts && !draft }));
+          });
         return jsonResult(drafts ? { id: doc.id, status: data._status } : { id: doc.id });
       } catch (err) {
         return errorResult(errorMessage(err));
@@ -330,12 +341,15 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           req,
         };
 
+        const refused = (err: unknown) => {
+          throw new Error(writeErrorMessage(err, req, { locale, publish: drafts && !draft }));
+        };
         if (target.kind === "global") {
-          await req.payload.updateGlobal({ slug: target.slug, ...write });
+          await req.payload.updateGlobal({ slug: target.slug, ...write }).catch(refused);
           return jsonResult(status);
         }
         if (id !== undefined) {
-          await req.payload.update({ collection: target.slug, id, ...write });
+          await req.payload.update({ collection: target.slug, id, ...write }).catch(refused);
           return jsonResult({ id, ...status });
         }
 

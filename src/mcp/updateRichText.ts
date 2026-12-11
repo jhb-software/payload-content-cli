@@ -7,7 +7,7 @@ import { parseJsonArg, pickLocale, toObject, type McpContentToolsOptions } from 
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { explainMissingPath } from "./missingPath.js";
 import { findAddedProblem, isBlockNode, isRecord } from "./richTextChecks.js";
-import { errorMessage, hasDrafts, openTarget } from "./target.js";
+import { errorMessage, hasDrafts, openTarget, writeErrorMessage } from "./target.js";
 
 const editSchema = z.object({
   path: z
@@ -389,10 +389,19 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
           overrideAccess: false,
           req,
         } as const;
+        const refused = (err: unknown) => {
+          throw new Error(
+            writeErrorMessage(err, req, { locale, publish: hasDrafts(config) && !draft }),
+          );
+        };
         if (target.kind === "global") {
-          await req.payload.updateGlobal({ slug: target.slug, select: {}, ...write });
+          await req.payload
+            .updateGlobal({ slug: target.slug, select: {}, ...write })
+            .catch(refused);
         } else {
-          await req.payload.update({ collection: target.slug, id: id!, select: {}, ...write });
+          await req.payload
+            .update({ collection: target.slug, id: id!, select: {}, ...write })
+            .catch(refused);
         }
         if (single) return jsonResult(singleResult);
         return jsonResult({ results, ...(shifted ? { shifted: true } : {}) });

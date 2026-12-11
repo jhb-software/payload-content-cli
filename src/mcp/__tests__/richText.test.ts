@@ -442,6 +442,114 @@ describe("create and update with rich text", () => {
     expect(await readPost(id, true)).toBe(before);
   });
 
+  it("refuses a node type the field's editor doesn't have, naming its path, and saves nothing", async () => {
+    const id = await createPost(1);
+    const before = await readPost(id, true);
+
+    const result = await tool("update", {
+      collection: "posts",
+      id,
+      data: {
+        content: [
+          { type: "h2", text: "Title" },
+          { type: "nonsense", text: "x" },
+        ],
+      },
+    });
+
+    expect(result.error).toMatch(/^content\.1: "nonsense" is not a node type this field takes/);
+    expect(result.error).toMatch(/paragraph/);
+    expect(await readPost(id, true)).toBe(before);
+  });
+
+  it("refuses a list type the editor doesn't have, naming the types it takes", async () => {
+    const id = await createPost(1);
+    const before = await readPost(id, true);
+
+    const result = await tool("update", {
+      collection: "posts",
+      id,
+      data: {
+        content: [
+          { type: "p", text: "Intro" },
+          { type: "list", listType: "stars", children: [{ type: "listitem", text: "a" }] },
+        ],
+      },
+    });
+
+    expect(result).toEqual({
+      error:
+        'content.1: listType "stars" is not a list type here; use "bullet", "check" or "number".',
+    });
+    expect(await readPost(id, true)).toBe(before);
+  });
+
+  it("refuses shorthand items on a node that takes children, instead of dropping them", async () => {
+    const id = await createPost(1);
+    const before = await readPost(id, true);
+
+    const result = await tool("update", {
+      collection: "posts",
+      id,
+      data: { content: [{ type: "list", listType: "bullet", items: ["a"] }] },
+    });
+
+    expect(result.error).toMatch(/^content\.0: "items" is shorthand for "ul" and "ol"/);
+    expect(await readPost(id, true)).toBe(before);
+  });
+
+  it("refuses a heading tag the editor doesn't have, inside rich text in a block too", async () => {
+    const heading = { type: "heading", tag: "h9", children: [{ type: "text", text: "X" }] };
+
+    const top = await tool("create", {
+      collection: "articles",
+      data: { title: "Visa", content: { root: { type: "root", children: [heading] } } },
+    });
+    const nested = await tool("create", {
+      collection: "articles",
+      data: {
+        title: "Visa",
+        content: [
+          { type: "p", text: "Intro" },
+          {
+            type: "block",
+            fields: { blockType: "alert", body: { root: { children: [heading] } } },
+          },
+        ],
+      },
+    });
+
+    expect(top).toEqual({
+      error:
+        'content.0: tag "h9" is not a heading size here; use "h1", "h2", "h3", "h4", "h5" or "h6".',
+    });
+    expect(nested.error).toMatch(/^content\.1\.fields\.body\.0: tag "h9"/);
+  });
+
+  it("takes a list node given only its listType and items as text, filling in what publishing checks", async () => {
+    const created = await tool("create", {
+      collection: "articles",
+      data: {
+        title: "Visa",
+        content: [
+          { type: "list", listType: "number", children: [{ type: "listitem", text: "a" }] },
+        ],
+      },
+    });
+
+    const published = await tool("update", {
+      collection: "articles",
+      id: created.id,
+      data: {},
+      draft: false,
+    });
+
+    expect(published).toEqual({ id: created.id, status: "published" });
+    expect((await find({ collection: "articles", id: created.id })).content).toEqual([
+      "content.0 ol (1 item): a",
+    ]);
+  });
+
   it("refuses a block the rich-text field doesn't allow", async () => {
     const result = await tool("create", {
       collection: "articles",
@@ -637,7 +745,26 @@ describe("updateRichText", () => {
       draft: false,
     });
 
-    expect(result).toEqual({ error: expect.stringMatching(/title.*required/is) });
+    expect(result).toEqual({
+      error:
+        'Not published in en: title is required. Write it with locale "en" as a draft, then publish again.',
+    });
+  });
+
+  it("refuses inserting a node the field's editor doesn't take, saving nothing", async () => {
+    const id = await createPost(1);
+    const before = await readPost(id, true);
+
+    const result = await call({
+      collection: "posts",
+      id,
+      path: "content.1",
+      operation: "insert",
+      value: { type: "heading", tag: "h9", text: "X" },
+    });
+
+    expect(result.error).toMatch(/content\.1: tag "h9" is not a heading size here/);
+    expect(await readPost(id, true)).toBe(before);
   });
 
   it("edits a global", async () => {

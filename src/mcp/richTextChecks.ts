@@ -1,5 +1,10 @@
 import type { PayloadRequest } from "payload";
-import { getBlockSchema, getEntitySchema, type FieldSchema } from "../plugin/index.js";
+import {
+  getBlockSchema,
+  getEntitySchema,
+  type FieldSchema,
+  type LexicalFeatureSummary,
+} from "../plugin/index.js";
 import { hasDrafts, type Target } from "./target.js";
 
 /** `{relationTo, value}` pairs anywhere in a value: link targets, upload nodes, polymorphic relationships. */
@@ -53,18 +58,97 @@ function hasRoot(value: unknown): value is { root: { children: unknown[] } } {
   return isRecord(value) && isRecord(value.root) && Array.isArray(value.root.children);
 }
 
+/** `"a", "b" or "c"`. */
+function orList(values: string[]): string {
+  const quoted = values.map((value) => JSON.stringify(value));
+  return quoted.length > 1
+    ? `${quoted.slice(0, -1).join(", ")} or ${quoted[quoted.length - 1]}`
+    : (quoted[0] ?? "none");
+}
+
+/** Nodes every editor has, and those that come with a node a feature adds. */
+const CORE_NODES = ["text", "linebreak", "tab", "paragraph"];
+const NODES_WITH: Record<string, string[]> = {
+  list: ["listitem"],
+  table: ["tablerow", "tablecell"],
+  link: ["autolink"],
+};
+
+/** The node types an editor with these features registers. */
+function nodeTypes(features: LexicalFeatureSummary): Set<string> {
+  const types = new Set([
+    ...CORE_NODES,
+    ...Object.keys(features.blockNodes),
+    ...Object.keys(features.inlineNodes ?? {}),
+    ...(features.customNodes ?? []),
+  ]);
+  for (const [type, more] of Object.entries(NODES_WITH)) {
+    if (types.has(type)) more.forEach((t) => types.add(t));
+  }
+  return types;
+}
+
 /**
- * The first block the edit added where the rich text holding it doesn't allow
- * it. Walks the written value along the field's schema, through blocks into the
- * rich text inside them, since each rich-text field has its own block list.
- * Blocks that were there before the edit are left alone.
+ * What is wrong with a node the editor holding it wouldn't take: a type it
+ * doesn't register, a heading size or list type it doesn't have. Payload
+ * stores these on a draft write and refuses them only at publish, or never.
  */
-async function findDisallowedBlock(
+function nodeProblem(
+  node: Record<string, unknown>,
+  features: LexicalFeatureSummary,
+): string | undefined {
+  const types = nodeTypes(features);
+  // A block's own check names the blocks this field allows.
+  if (isBlockNode(node)) return undefined;
+  if (typeof node.type === "string" && !types.has(node.type)) {
+    const authored = [...types].filter((t) => !Object.values(NODES_WITH).flat().includes(t));
+    return `"${node.type}" is not a node type this field takes. It takes ${authored.sort().join(", ")} (shorthand: p, h1–h6, ul, ol, hr).`;
+  }
+  if (node.type === "heading") {
+    const sizes = features.blockNodes.heading?.sizes ?? [];
+    if (!sizes.includes(node.tag as string)) {
+      return `tag ${JSON.stringify(node.tag)} is not a heading size here; use ${orList(sizes)}.`;
+    }
+  }
+  if (node.type === "list") {
+    const listTypes = features.blockNodes.list?.types ?? [];
+    if (!listTypes.includes(node.listType as never)) {
+      return `listType ${JSON.stringify(node.listType)} is not a list type here; use ${orList(listTypes)}.`;
+    }
+    if (node.tag !== "ul" && node.tag !== "ol") {
+      return `tag ${JSON.stringify(node.tag)} is not a list tag; use "ul" or "ol", or leave it out.`;
+    }
+  }
+  return undefined;
+}
+
+/** Every node in a value, as JSON, so nodes an edit kept as they were can be told apart. */
+function nodesIn(value: unknown, found = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) nodesIn(item, found);
+  } else if (isRecord(value)) {
+    if (typeof value.type === "string") found.add(JSON.stringify(value));
+    for (const item of Object.values(value)) nodesIn(item, found);
+  }
+  return found;
+}
+
+/**
+ * The first node the edit added that the rich text holding it doesn't take,
+ * prefixed with its path: a node type, heading size or list type its editor
+ * lacks, or a block it doesn't allow. Walks the written value along the
+ * field's schema, through blocks into the rich text inside them, since each
+ * rich-text field has its own editor. Nodes and blocks that were there before
+ * the edit are left alone.
+ */
+async function findInvalidNode(
   value: unknown,
   field: FieldSchema,
-  existing: Set<string>,
+  before: unknown,
   req: PayloadRequest,
 ): Promise<string | undefined> {
+  const existingBlocks = blockKeysIn(before);
+  const existingNodes = nodesIn(before);
   const blockFields = new Map<string, FieldSchema[] | undefined>();
   const fieldsOfBlock = async (slug: string) => {
     if (!blockFields.has(slug)) {
@@ -81,27 +165,32 @@ async function findDisallowedBlock(
     field: FieldSchema,
     path: string,
   ): Promise<string | undefined> => {
-    for (const node of nodes) {
+    const features = field.lexicalFeatures;
+    for (const [i, node] of nodes.entries()) {
+      const here = `${path}.${i}`;
+      if (!isRecord(node) || existingNodes.has(JSON.stringify(node))) continue;
+      const problem = features && nodeProblem(node, features);
+      if (problem) return `${here}: ${problem}`;
       if (isBlockNode(node)) {
         const slug = String(node.fields.blockType);
         const kind = node.type === "block" ? "block" : "inlineBlock";
-        const features = field.lexicalFeatures;
         const allowed =
           kind === "block"
             ? features?.blockNodes.block?.slugs
             : features?.inlineNodes?.inlineBlock?.slugs;
         const key = blockKey(node);
-        const isNew = !(key && existing.has(key));
+        const isNew = !(key && existingBlocks.has(key));
         const schema = await fieldsOfBlock(slug);
         if (isNew && features && !allowed?.includes(slug)) {
-          return `${kind === "block" ? "Block" : "Inline block"} "${slug}" isn't allowed in ${path}. Allowed: ${allowed?.join(", ") || "none"}.`;
+          return `${here}: ${kind === "block" ? "Block" : "Inline block"} "${slug}" isn't allowed in ${field.name}. Allowed: ${allowed?.join(", ") || "none"}.`;
         }
-        if (isNew && !schema) return `No block with slug "${slug}".`;
-        const problem = schema && (await inFields(node.fields, schema, path));
+        if (isNew && !schema) return `${here}: No block with slug "${slug}".`;
+        const problem = schema && (await inFields(node.fields, schema, `${here}.fields`));
         if (problem) return problem;
       }
-      if (isRecord(node) && Array.isArray(node.children)) {
-        const problem = await inNodes(node.children, field, path);
+      const { children } = node as { children?: unknown };
+      if (Array.isArray(children)) {
+        const problem = await inNodes(children, field, `${here}.children`);
         if (problem) return problem;
       }
     }
@@ -118,16 +207,19 @@ async function findDisallowedBlock(
       const value = data[field.name];
       const here = path ? `${path}.${field.name}` : field.name;
       const rows = Array.isArray(value) ? value : [value];
+      const rowPath = (i: number) => (Array.isArray(value) ? `${here}.${i}` : here);
       let problem: string | undefined;
       if (field.type === "richText" && hasRoot(value)) {
         problem = await inNodes(value.root.children, field, here);
       } else if (field.blocks) {
-        for (const row of rows) {
+        for (const [i, row] of rows.entries()) {
           const block = field.blocks.find((b) => isRecord(row) && b.slug === row.blockType);
-          problem ??= block && (await inFields(row, block.fields, here));
+          problem ??= block && (await inFields(row, block.fields, rowPath(i)));
         }
       } else if (field.fields) {
-        for (const row of rows) problem ??= await inFields(row, field.fields, here);
+        for (const [i, row] of rows.entries()) {
+          problem ??= await inFields(row, field.fields, rowPath(i));
+        }
       }
       if (problem) return problem;
     }
@@ -138,8 +230,8 @@ async function findDisallowedBlock(
 }
 
 /**
- * What the edit added that Payload won't catch on a draft write: a block the
- * rich text holding it doesn't allow, or a reference to a document that
+ * What the edit added that Payload won't catch on a draft write: a node the
+ * rich text holding it doesn't take, or a reference to a document that
  * doesn't exist. Only additions are checked, so a field that already holds a
  * broken link can still be edited elsewhere.
  */
@@ -150,8 +242,8 @@ export async function findAddedProblem(
   fieldName: string,
   req: PayloadRequest,
 ): Promise<string | undefined> {
-  const existing = blockKeysIn(before);
-  if ([...blockKeysIn(after)].some((key) => !existing.has(key))) {
+  const existing = nodesIn(before);
+  if ([...nodesIn(after)].some((node) => !existing.has(node))) {
     const { fields } = await getEntitySchema({
       req,
       type: target.kind,
@@ -159,7 +251,7 @@ export async function findAddedProblem(
       blocks: "inline",
     });
     const field = fields.find((f) => f.name === fieldName);
-    const problem = field && (await findDisallowedBlock(after, field, existing, req));
+    const problem = field && (await findInvalidNode(after, field, before, req));
     if (problem) return problem;
   }
 

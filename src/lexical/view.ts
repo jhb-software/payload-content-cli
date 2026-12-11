@@ -212,8 +212,10 @@ export function hydrateNode(input: LexicalNode): LexicalNode {
   } else if (Array.isArray(node.children)) {
     Object.assign(node, { ...ELEMENT_DEFAULTS, ...node });
     if (node.type === "paragraph") Object.assign(node, { textFormat: 0, textStyle: "", ...node });
-    node.children = (node.children as LexicalNode[]).map(hydrateNode);
+    // Children may be shorthand too, e.g. `{type: "listitem", text}`.
+    node.children = (node.children as unknown[]).map(toNode);
   }
+  if (node.type === "list") hydrateList(node);
   if (node.type === "block" || node.type === "upload") node.format ??= "";
   if (node.type === "link" || node.type === "upload") node.id ??= newId();
   if ((node.type === "block" || node.type === "inlineBlock") && isRecord(node.fields)) {
@@ -223,6 +225,21 @@ export function hydrateNode(input: LexicalNode): LexicalNode {
   node.version ??=
     node.type === "block" ? 2 : node.type === "upload" || node.type === "link" ? 3 : 1;
   return node as LexicalNode;
+}
+
+const LIST_TAGS: Record<string, string> = { bullet: "ul", number: "ol", check: "ul" };
+
+/**
+ * What publishing checks on a list that a node as written may leave out: the
+ * HTML tag its `listType` implies, and each item's number.
+ */
+function hydrateList(node: Record<string, unknown>): void {
+  if (typeof node.listType === "string") node.tag ??= LIST_TAGS[node.listType];
+  node.start ??= 1;
+  if (!Array.isArray(node.children)) return;
+  node.children = node.children.map((item: Record<string, unknown>, i: number) =>
+    item.type === "listitem" && item.value === undefined ? { ...item, value: i + 1 } : item,
+  );
 }
 
 const ROOT_DEFAULTS = { type: "root", direction: "ltr", format: "", indent: 0, version: 1 };
@@ -263,10 +280,24 @@ export function toRichText(value: unknown, path: string): unknown {
   const root = isRichText(value) ? value.root : {};
   const richText = {
     ...(isRichText(value) ? value : {}),
-    root: { ...ROOT_DEFAULTS, ...root, children: children.map(toNode) },
+    root: {
+      ...ROOT_DEFAULTS,
+      ...root,
+      children: children.map((child, i) => toNodeAt(child, joinPath(path, i))),
+    },
   };
   assertValidTree(richText.root.children);
   return richText;
+}
+
+/** `toNode`, naming the node's path when it refuses one. */
+function toNodeAt(input: unknown, path: string): LexicalNode {
+  try {
+    return toNode(input);
+  } catch (err) {
+    if (err instanceof LexicalError) throw new LexicalError(err.code, `${path}: ${err.message}`);
+    throw err;
+  }
 }
 
 /** An outline as a read shows it: lines `<path>.0 …`, `<path>.1 …`, in order. */
@@ -382,6 +413,12 @@ export function toNode(input: unknown): LexicalNode {
     );
   }
   const { type, text, items, ...rest } = value;
+  if (items !== undefined && type !== "ul" && type !== "ol") {
+    throw new LexicalError(
+      "INVALID_NODE",
+      `"items" is shorthand for "ul" and "ol" only; a "${type}" node takes "children". Use {"type":"ul","items":[…]} or {"type":"ol","items":[…]}, or give the list its listitem nodes as children.`,
+    );
+  }
 
   if (HEADINGS.includes(type)) return { ...buildHeading(String(text ?? ""), type), ...rest };
   if (type === "ul" || type === "ol") {

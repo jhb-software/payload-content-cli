@@ -67,6 +67,39 @@ describe("getEntitySchema", () => {
     expect(result.jsonSchema.required).not.toContain("body");
   });
 
+  it("leaves out fields Payload hides from every API, at any depth", async () => {
+    const req = mockReq({
+      collections: [
+        {
+          slug: "users",
+          fields: [
+            { name: "name", type: "text" },
+            { name: "resetSecret", type: "text", hidden: true, required: true },
+            {
+              name: "addresses",
+              type: "array",
+              fields: [
+                { name: "city", type: "text" },
+                { name: "geoHash", type: "text", hidden: true },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await getEntitySchema({
+      req,
+      type: "collection",
+      slug: "users",
+      blocks: "inline",
+    });
+
+    expect(JSON.stringify(result)).not.toMatch(/resetSecret|geoHash/);
+    expect(result.fields.map((field) => field.name)).toEqual(["name", "addresses"]);
+    expect(result.fields[1].fields?.map((field) => field.name)).toEqual(["city"]);
+  });
+
   it("references blocks by slug and omits jsonSchema by default", async () => {
     // Progressive disclosure: the entity schema names the blocks it accepts,
     // and the caller unfolds the ones it cares about via getBlockSchema. The

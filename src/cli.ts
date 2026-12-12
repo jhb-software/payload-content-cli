@@ -16,7 +16,12 @@ import {
 const pkg = createRequire(import.meta.url)("../package.json") as {
   version: string;
 };
-import { loadConfig, requireRemoteConfig, resolvePayloadProfile } from "./config.js";
+import {
+  environmentSetsConnection,
+  loadConfig,
+  requireRemoteConfig,
+  resolvePayloadProfile,
+} from "./config.js";
 import { pull } from "./pull.js";
 import { push } from "./push.js";
 import { status, printStatus } from "./status.js";
@@ -111,6 +116,7 @@ program
       output += `  PAYLOAD_AUTH_COLLECTION  Auth collection slug (default: "api-keys")\n`;
       output += `  PAYLOAD_OUTPUT_DIR       Local content directory (default: "content")\n`;
       output += `  PAYLOAD_PROFILE          Default profile name (same as --profile)\n`;
+      output += `Set PAYLOAD_URL and PAYLOAD_API_KEY in the same place (shell, profile or .env).\n`;
       output += `\nQuick start: set PAYLOAD_URL and PAYLOAD_API_KEY, then run 'payload-content me' to verify.\n`;
       output += `Tip: use 'payload-content profile add <name>' to save connection settings for reuse.\n`;
 
@@ -128,7 +134,8 @@ program.option(
 async function getConfig(overrides?: Parameters<typeof loadConfig>[0]) {
   const profileName = program.opts().profile ?? resolvePayloadProfile();
   const raw = profileName ? await resolveProfile(profileName) : undefined;
-  const profile = raw ? await materializeProfile(raw) : undefined;
+  // Shell variables win over a profile, so its credential command needn't run.
+  const profile = raw && !environmentSetsConnection() ? await materializeProfile(raw) : raw;
   return loadConfig(overrides, profile);
 }
 

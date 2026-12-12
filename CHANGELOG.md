@@ -11,6 +11,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 - **breaking:** `--locale` reads without fallback, so writing back no longer stores the default locale's text as a translation. Untranslated required fields now fail on `push`; re-pull older locale files.
 - **breaking:** an unknown locale (`--locale`, MCP `locale`) is refused, naming the ones the app has, instead of falling back to the default locale or dropping writes.
 - **breaking (since 0.6.0-beta.5):** the MCP `updateRichText` requires `edits` and no longer takes the single `path`, `operation`, `value` and `text`. A client still on the old schema gets an error showing the `edits` shape.
+- **breaking:** the CLI takes the URL, API key and auth collection together from one place (shell, profile or `.env`), and commands that talk to the server stop with an error when that place sets only the URL or only the key. It no longer combines, say, a `PAYLOAD_URL` from `.env` with a `PAYLOAD_API_KEY` from the shell.
 
 ### MCP tools (new `./mcp` entry point)
 

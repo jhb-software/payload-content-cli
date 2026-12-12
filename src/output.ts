@@ -36,25 +36,25 @@ export function emitJson(value: unknown): void {
 // oxlint-disable-next-line no-control-regex -- matching them is the point
 const CONTROL_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
+function escapeControlChars(text: string): string {
+  return text.replace(
+    CONTROL_CHARS,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 /**
- * Make every string the CLI writes to the terminal show control characters as
+ * Make what the CLI prints through `console` show control characters as
  * `\u001b`-style escapes. Content comes from the CMS (titles, rich text, error
  * messages), and an escape sequence in it would otherwise be run by the
  * terminal: clearing the screen, retitling the window or writing the clipboard.
- * JSON output is unchanged, since JSON.stringify already escapes these.
+ * The streams themselves stay raw, so readline's cursor codes for a prompt
+ * still work. JSON output is unchanged, since JSON.stringify already escapes these.
  */
 export function guardTerminalOutput(): void {
-  for (const stream of [process.stdout, process.stderr]) {
-    const write = stream.write.bind(stream) as (...args: unknown[]) => boolean;
-    stream.write = ((chunk: unknown, ...rest: unknown[]) =>
-      write(
-        typeof chunk === "string"
-          ? chunk.replace(
-              CONTROL_CHARS,
-              (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-            )
-          : chunk,
-        ...rest,
-      )) as typeof stream.write;
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    const print = console[method].bind(console);
+    console[method] = (...args: unknown[]) =>
+      print(...args.map((arg) => (typeof arg === "string" ? escapeControlChars(arg) : arg)));
   }
 }

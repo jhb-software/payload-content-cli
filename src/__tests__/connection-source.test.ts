@@ -88,6 +88,27 @@ describe("where the CLI takes its connection from", () => {
     expect(requests).toEqual([]);
   });
 
+  it("runs commands that need no server with only half a connection set", async () => {
+    const result = await runCLI(["status"], { PAYLOAD_URL: serverUrl });
+
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain("No content directory found");
+  });
+
+  it("doesn't run the profile's credential command when the shell sets the connection", async () => {
+    await writeProfiles({
+      broken: { payloadUrl: "http://prod.invalid", credentialCommand: "false" },
+    });
+
+    const result = await runCLI(["me", "--profile", "broken"], {
+      PAYLOAD_URL: serverUrl,
+      PAYLOAD_API_KEY: "shell-key",
+    });
+
+    expect(result.status, result.output).toBe(0);
+    expect(requests.map((r) => r.authorization)).toEqual(["api-keys API-Key shell-key"]);
+  });
+
   it("uses a URL and API key that both come from .env", async () => {
     await fs.writeFile(
       path.join(cwd, ".env"),

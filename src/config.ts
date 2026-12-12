@@ -8,6 +8,8 @@ const configSchema = z.object({
   apiKey: z.string().min(1).optional(),
   authCollection: z.string().default("api-keys"),
   outputDir: z.string().default("content"),
+  /** Why no connection could be used; raised once a command needs the server. */
+  connectionProblem: z.string().optional(),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -30,6 +32,7 @@ interface Connection {
   payloadUrl?: string;
   apiKey?: string;
   authCollection?: string;
+  problem?: string;
 }
 
 const CONNECTION_VARS = {
@@ -87,17 +90,26 @@ function resolveConnection(profile: Profile | undefined): Connection {
   if (set.length === 1) {
     const missing = set[0] === "payloadUrl" ? "apiKey" : "payloadUrl";
     const elsewhere = sources.find(([, other]) => other?.[missing] !== undefined)?.[0];
-    throw new CliError(
-      `${CONNECTION_VARS[set[0]]} is set in ${source} but ${CONNECTION_VARS[missing]} is not` +
+    // Only commands that talk to the server need a connection; they refuse this.
+    return {
+      problem:
+        `${CONNECTION_VARS[set[0]]} is set in ${source} but ${CONNECTION_VARS[missing]} is not` +
         (elsewhere ? ` (it is set in ${elsewhere}, which is not combined with ${source})` : "") +
         `. The URL and API key must come from the same place: set both in ${source}, ` +
         `or use a profile ('payload-content profile add <name>').`,
-    );
+    };
   }
 
-  if (source === "the environment" && isSet(sources[1][1])) {
+  const profileConnection = sources[1][1];
+  if (
+    source === "the environment" &&
+    isSet(profileConnection) &&
+    (Object.keys(CONNECTION_VARS) as (keyof typeof CONNECTION_VARS)[]).some(
+      (key) => profileConnection[key] !== undefined && profileConnection[key] !== connection[key],
+    )
+  ) {
     warnOnce(
-      "using the connection from environment variables; the profile's URL and API key are ignored.",
+      "using the connection from environment variables; the profile's URL, API key and auth collection are ignored.",
     );
   }
   if (source !== "the environment" && process.env.PAYLOAD_AUTH_COLLECTION) {
@@ -123,11 +135,20 @@ export function loadConfig(overrides?: Partial<Config>, profile?: Profile): Conf
   const outputDir = resolveEnv("PAYLOAD_OUTPUT_DIR", profile !== undefined);
 
   return configSchema.parse({
+    connectionProblem: connection.problem,
     payloadUrl: overrides?.payloadUrl ?? connection.payloadUrl,
     apiKey: overrides?.apiKey ?? connection.apiKey,
     authCollection: overrides?.authCollection ?? connection.authCollection ?? "api-keys",
     outputDir: overrides?.outputDir ?? outputDir ?? profile?.outputDir ?? "content",
   });
+}
+
+/**
+ * Whether shell environment variables set the connection, which then wins over
+ * any profile: a profile's credential command needn't run.
+ */
+export function environmentSetsConnection(): boolean {
+  return isSet(connectionFromVars(process.env));
 }
 
 export function resolvePayloadProfile(): string | undefined {
@@ -137,10 +158,15 @@ export function resolvePayloadProfile(): string | undefined {
 export function requireRemoteConfig(
   config: Config,
 ): asserts config is Config & { payloadUrl: string; apiKey: string } {
+  if (config.connectionProblem && !(config.payloadUrl && config.apiKey)) {
+    throw new CliError(config.connectionProblem);
+  }
   const missing: string[] = [];
   if (!config.payloadUrl) missing.push("PAYLOAD_URL");
   if (!config.apiKey) missing.push("PAYLOAD_API_KEY");
   if (missing.length > 0) {
-    throw new Error(`Missing required env vars: ${missing.join(", ")}. Set them in .env.`);
+    throw new Error(
+      `Missing required env vars: ${missing.join(", ")}. Set them in the shell or .env, or select a profile with --profile.`,
+    );
   }
 }

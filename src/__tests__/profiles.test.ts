@@ -365,10 +365,14 @@ describe("loadConfig with profile", () => {
     vi.stubEnv("PAYLOAD_API_KEY", "env-key");
 
     try {
-      const { loadConfig } = await import("../config.js");
-      expect(() =>
-        loadConfig(undefined, { payloadUrl: "http://profile:3000", apiKey: "profile-key" }),
-      ).toThrow("PAYLOAD_API_KEY is set in the environment but PAYLOAD_URL is not");
+      const { loadConfig, requireRemoteConfig } = await import("../config.js");
+      const config = loadConfig(undefined, {
+        payloadUrl: "http://profile:3000",
+        apiKey: "profile-key",
+      });
+      expect(() => requireRemoteConfig(config)).toThrow(
+        "PAYLOAD_API_KEY is set in the environment but PAYLOAD_URL is not (it is set in the profile",
+      );
     } finally {
       vi.unstubAllEnvs();
     }

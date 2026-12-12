@@ -16,7 +16,12 @@ import {
 const pkg = createRequire(import.meta.url)("../package.json") as {
   version: string;
 };
-import { loadConfig, requireRemoteConfig, resolvePayloadProfile } from "./config.js";
+import {
+  environmentSetsConnection,
+  loadConfig,
+  requireRemoteConfig,
+  resolvePayloadProfile,
+} from "./config.js";
 import { pull } from "./pull.js";
 import { push } from "./push.js";
 import { status, printStatus } from "./status.js";
@@ -129,7 +134,8 @@ program.option(
 async function getConfig(overrides?: Parameters<typeof loadConfig>[0]) {
   const profileName = program.opts().profile ?? resolvePayloadProfile();
   const raw = profileName ? await resolveProfile(profileName) : undefined;
-  const profile = raw ? await materializeProfile(raw) : undefined;
+  // Shell variables win over a profile, so its credential command needn't run.
+  const profile = raw && !environmentSetsConnection() ? await materializeProfile(raw) : raw;
   return loadConfig(overrides, profile);
 }
 

@@ -365,8 +365,9 @@ PAYLOAD_URL=http://localhost:3000
 PAYLOAD_API_KEY=your-api-key-here
 PAYLOAD_AUTH_COLLECTION=api-keys  # default
 PAYLOAD_OUTPUT_DIR=content        # default: directory for pulled content
-PAYLOAD_PROFILE=my-profile        # optional: use a saved profile as default
 ```
+
+Or point `.env` at a saved profile instead of the URL and key: `PAYLOAD_PROFILE=my-profile`. A selected profile replaces the whole `.env` connection, so don't set both.
 
 ### Verify and discover
 

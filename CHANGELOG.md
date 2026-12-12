@@ -5,6 +5,7 @@
 - fix: the MCP `create`, `update` and `updateRichText` refuse a rich-text node the field's editor doesn't take (an unknown node type, a heading size or `listType` it lacks) on a draft write too, naming the node's path and what it takes. Payload stored these as drafts and refused them only at publish, or never.
 - fix: rich-text shorthand refuses `items` on a node other than `ul`/`ol` instead of dropping them, expands `text` on nested text elements such as `{ "type": "listitem", "text" }`, and fills in a list's `tag` from its `listType`, its `start`, and item `value`s numbered as Lexical numbers them, so a list written as a draft also publishes.
 - fix: the MCP `create`, `update` and `updateRichText` name a refused validation by field path and locale (`Not published in de: title is required; …`), instead of passing on Payload's message, which mixes admin labels and tab names with the paths.
+- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`.
 
 ## 0.6.0-beta.7
 

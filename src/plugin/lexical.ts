@@ -145,6 +145,37 @@ const KNOWN_NODE_TYPES = new Set([
   "autolink",
 ]);
 
+/** Nodes a feature's node brings along, which an agent doesn't write on its own. */
+const COMPANION_NODE_TYPES: Record<string, string[]> = {
+  list: ["listitem"],
+  table: ["tablerow", "tablecell"],
+  link: ["autolink"],
+};
+
+/**
+ * The node `type`s an editor with this summary takes: Lexical's own, those of
+ * its features, and the nodes they bring along. `authored` leaves the
+ * companions out, for naming what an agent may write.
+ */
+export function registeredNodeTypes(summary: LexicalFeatureSummary): {
+  all: Set<string>;
+  authored: string[];
+} {
+  const authored = [
+    ...new Set([
+      "text",
+      "linebreak",
+      "tab",
+      "paragraph",
+      ...Object.keys(summary.blockNodes),
+      ...Object.keys(summary.inlineNodes ?? {}),
+      ...(summary.customNodes ?? []),
+    ]),
+  ].sort();
+  const companions = authored.flatMap((type) => COMPANION_NODE_TYPES[type] ?? []);
+  return { all: new Set([...authored, ...companions]), authored };
+}
+
 /** Pull a feature's resolved props off whichever shape carries them. */
 function toProps(feature: any): Record<string, unknown> {
   const candidate =
@@ -288,13 +319,12 @@ const FEATURE_PROJECTIONS: Record<string, FeatureProjection> = {
           : ["h1", "h2", "h3", "h4", "h5", "h6"],
     };
   },
+  // BlocksFeature takes both kinds: `blocks` and `inlineBlocks`, under one key.
   blocks: (ctx) => {
-    const slugs = extractBlockSlugs(ctx.props, ctx.blocksBySlug);
+    const slugs = extractBlockSlugs(ctx.props.blocks, ctx.blocksBySlug);
     if (slugs) ctx.blockNodes.block = { slugs };
-  },
-  inlineBlocks: (ctx) => {
-    const slugs = extractBlockSlugs(ctx.props, ctx.blocksBySlug);
-    if (slugs) ctx.inlineNodes.inlineBlock = { slugs };
+    const inline = extractBlockSlugs(ctx.props.inlineBlocks, ctx.blocksBySlug);
+    if (inline) ctx.inlineNodes.inlineBlock = { slugs: inline };
   },
   link: (ctx) => {
     const linkOpts: NonNullable<LexicalFeatureSummary["inlineNodes"]>["link"] = {};
@@ -406,16 +436,12 @@ export function extractLexicalSummary(
 }
 
 /**
- * Collect block slugs from a BlocksFeature / InlineBlocksFeature's `blocks`
- * prop, registering any inline `Block` objects into the shared `blocksBySlug`
+ * Collect block slugs from a BlocksFeature's `blocks` or `inlineBlocks` prop,
+ * registering any inline `Block` objects into the shared `blocksBySlug`
  * map so `blockReferences` to them resolve. Returns `undefined` when no slugs
  * are present.
  */
-function extractBlockSlugs(
-  props: Record<string, unknown>,
-  blocksBySlug: Record<string, any>,
-): string[] | undefined {
-  const raw = props.blocks;
+function extractBlockSlugs(raw: unknown, blocksBySlug: Record<string, any>): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const slugs: string[] = [];
   for (const entry of raw) {

@@ -5,7 +5,8 @@ import {
   type FieldSchema,
   type LexicalFeatureSummary,
 } from "../plugin/index.js";
-import { canonicalJson } from "../lexical/view.js";
+import { canonicalJson, isRichText } from "../lexical/view.js";
+import { registeredNodeTypes } from "../plugin/lexical.js";
 import { hasDrafts, type Target } from "./target.js";
 
 /** `{relationTo, value}` pairs anywhere in a value: link targets, upload nodes, polymorphic relationships. */
@@ -67,43 +68,41 @@ function orList(values: string[]): string {
     : (quoted[0] ?? "none");
 }
 
-/** Nodes every editor has, and those that come with a node a feature adds. */
-const CORE_NODES = ["text", "linebreak", "tab", "paragraph"];
-const NODES_WITH: Record<string, string[]> = {
-  list: ["listitem"],
-  table: ["tablerow", "tablecell"],
-  link: ["autolink"],
-};
+/** The node types a field's editor takes, worked out once per editor. */
+const typesByEditor = new WeakMap<LexicalFeatureSummary, ReturnType<typeof registeredNodeTypes>>();
 
-/** The node types an editor with these features registers. */
-function nodeTypes(features: LexicalFeatureSummary): Set<string> {
-  const types = new Set([
-    ...CORE_NODES,
-    ...Object.keys(features.blockNodes),
-    ...Object.keys(features.inlineNodes ?? {}),
-    ...(features.customNodes ?? []),
-  ]);
-  for (const [type, more] of Object.entries(NODES_WITH)) {
-    if (types.has(type)) more.forEach((t) => types.add(t));
-  }
+function typesOf(features: LexicalFeatureSummary) {
+  let types = typesByEditor.get(features);
+  if (!types) typesByEditor.set(features, (types = registeredNodeTypes(features)));
   return types;
+}
+
+/** The shorthand this editor takes, to name beside its node types. */
+function shorthandOf(features: LexicalFeatureSummary): string {
+  const { heading, list, horizontalrule } = features.blockNodes;
+  return [
+    "p",
+    ...(heading?.sizes ?? []),
+    ...(list?.types.includes("bullet") ? ["ul"] : []),
+    ...(list?.types.includes("number") ? ["ol"] : []),
+    ...(horizontalrule ? ["hr"] : []),
+  ].join(", ");
 }
 
 /**
  * What is wrong with a node the editor holding it wouldn't take: a type it
  * doesn't register, a heading size or list type it doesn't have. Payload
  * stores these on a draft write and refuses them only at publish, or never.
+ * A block is left to the block check, which names the blocks allowed.
  */
 function nodeProblem(
   node: Record<string, unknown>,
   features: LexicalFeatureSummary,
 ): string | undefined {
-  const types = nodeTypes(features);
-  // A block's own check names the blocks this field allows.
   if (isBlockNode(node)) return undefined;
-  if (typeof node.type === "string" && !types.has(node.type)) {
-    const authored = [...types].filter((t) => !Object.values(NODES_WITH).flat().includes(t));
-    return `"${node.type}" is not a node type this field takes. It takes ${authored.sort().join(", ")} (shorthand: p, h1–h6, ul, ol, hr).`;
+  const types = typesOf(features);
+  if (typeof node.type === "string" && !types.all.has(node.type)) {
+    return `"${node.type}" is not a node type this field takes; use ${orList(types.authored)} (shorthand: ${shorthandOf(features)}).`;
   }
   if (node.type === "heading") {
     const sizes = features.blockNodes.heading?.sizes ?? [];
@@ -123,12 +122,28 @@ function nodeProblem(
   return undefined;
 }
 
-/** Every node in a value, as canonical JSON, so nodes an edit kept as they were can be told apart. */
+/** Rich text inside a block's fields, which a node's own key leaves out. */
+function withoutRichText(value: unknown): unknown {
+  if (isRichText(value)) return undefined;
+  if (Array.isArray(value)) return value.map(withoutRichText);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRichText(v)]));
+}
+
+/**
+ * A node as itself, without the nodes inside it: editing a node's text
+ * changes every node above it, which are still the ones stored.
+ */
+function nodeKey(node: Record<string, unknown>): string {
+  return canonicalJson({ ...node, children: undefined, fields: withoutRichText(node.fields) });
+}
+
+/** Every node in a value, by `nodeKey`, so nodes an edit kept as they were can be told apart. */
 function nodesIn(value: unknown, found = new Set<string>()): Set<string> {
   if (Array.isArray(value)) {
     for (const item of value) nodesIn(item, found);
   } else if (isRecord(value)) {
-    if (typeof value.type === "string") found.add(canonicalJson(value));
+    if (typeof value.type === "string") found.add(nodeKey(value));
     for (const item of Object.values(value)) nodesIn(item, found);
   }
   return found;
@@ -140,16 +155,16 @@ function nodesIn(value: unknown, found = new Set<string>()): Set<string> {
  * lacks, or a block it doesn't allow. Walks the written value along the
  * field's schema, through blocks into the rich text inside them, since each
  * rich-text field has its own editor. Nodes and blocks that were there before
- * the edit are left alone.
+ * the edit are left alone, though nodes added inside them are checked.
  */
 async function findInvalidNode(
   value: unknown,
   field: FieldSchema,
   before: unknown,
+  existingNodes: Set<string>,
   req: PayloadRequest,
 ): Promise<string | undefined> {
   const existingBlocks = blockKeysIn(before);
-  const existingNodes = nodesIn(before);
   const blockFields = new Map<string, FieldSchema[] | undefined>();
   const fieldsOfBlock = async (slug: string) => {
     if (!blockFields.has(slug)) {
@@ -169,8 +184,8 @@ async function findInvalidNode(
     const features = field.lexicalFeatures;
     for (const [i, node] of nodes.entries()) {
       const here = `${path}.${i}`;
-      if (!isRecord(node) || existingNodes.has(canonicalJson(node))) continue;
-      const problem = features && nodeProblem(node, features);
+      if (!isRecord(node)) continue;
+      const problem = features && !existingNodes.has(nodeKey(node)) && nodeProblem(node, features);
       if (problem) return `${here}: ${problem}`;
       if (isBlockNode(node)) {
         const slug = String(node.fields.blockType);
@@ -252,7 +267,7 @@ export async function findAddedProblem(
       blocks: "inline",
     });
     const field = fields.find((f) => f.name === fieldName);
-    const problem = field && (await findInvalidNode(after, field, before, req));
+    const problem = field && (await findInvalidNode(after, field, before, existing, req));
     if (problem) return problem;
   }
 

@@ -50,7 +50,7 @@ export function buildParagraph(content: InlineContent): LexicalElementNode {
   return element("paragraph", toInlineChildren(content));
 }
 
-const HEADING_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
+export const HEADING_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
 export function buildHeading(content: InlineContent, tag: string = "h2"): LexicalElementNode {
   if (!HEADING_TAGS.includes(tag)) {
@@ -68,7 +68,7 @@ type ListType = (typeof LIST_TYPES)[number];
 // Lexical's ListNode serializes `listType` alongside the HTML `tag`; a checklist
 // is a `ul` that renders checkboxes. Item `value`s are 1-based and are what an
 // ordered list numbers from.
-const LIST_TAGS: Record<ListType, string> = { bullet: "ul", number: "ol", check: "ul" };
+export const LIST_TAGS: Record<ListType, string> = { bullet: "ul", number: "ol", check: "ul" };
 
 export function buildList(
   items: InlineContent[],

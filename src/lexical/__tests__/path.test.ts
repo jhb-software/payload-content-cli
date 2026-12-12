@@ -217,6 +217,31 @@ describe("setting by path", () => {
     expect(doc.content.root.children[0].children[1]).toEqual(mention);
   });
 
+  it("keeps a custom node's own text when it is set at its own path", () => {
+    const mention = { type: "mention", version: 1, text: "@bob", userId: "7" };
+    const doc = { content: richText(paragraph(text("Hi "), text("x"))) };
+
+    const { doc: changed } = editAtPath(doc, "content.0.children.1", "set", mention);
+
+    expect(changed.content.root.children[0].children[1]).toEqual(mention);
+  });
+
+  it("keeps the children and start of a ul or ol given with children", () => {
+    const { doc, result } = editAtPath({ content: richText() }, "content.0", "insert", {
+      type: "ol",
+      start: 3,
+      children: [{ type: "listitem", text: "a" }],
+    });
+
+    expect(result.inserted).toBe("content.0 ol (1 item): a");
+    expect(doc.content.root.children[0]).toMatchObject({
+      listType: "number",
+      tag: "ol",
+      start: 3,
+      children: [{ value: 3 }],
+    });
+  });
+
   it("numbers list items from start, giving an item that wraps a nested list the next one's number", () => {
     const { doc } = editAtPath({ content: richText() }, "content.0", "insert", {
       type: "list",

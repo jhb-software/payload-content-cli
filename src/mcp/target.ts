@@ -65,22 +65,12 @@ export function hasDrafts(config: { versions?: unknown }): boolean {
   return Boolean((config.versions as { drafts?: unknown } | undefined)?.drafts);
 }
 
-/**
- * An error's message, with the per-field detail Payload keeps in
- * `data.errors` (its own message only names the fields).
- */
-export function errorMessage(err: unknown): string {
-  if (!(err instanceof Error)) return String(err);
-  const fieldErrors = (err as { data?: { errors?: unknown } }).data?.errors;
-  if (!Array.isArray(fieldErrors)) return err.message;
-  const details = fieldErrors
-    .map((entry: { path?: unknown; message?: unknown }) =>
-      typeof entry?.message === "string" && !err.message.includes(entry.message)
-        ? `${String(entry.path)}: ${entry.message}`
-        : undefined,
-    )
-    .filter(Boolean);
-  return details.length ? `${err.message} (${details.join("; ")})` : err.message;
+/** The write an error came from, so a refused validation can name its locale. */
+export interface WriteContext {
+  req: PayloadRequest;
+  locale?: string;
+  /** The write publishes, so a draft write could hold what it lacks. */
+  publish: boolean;
 }
 
 /** The per-field errors of a Payload `ValidationError`, or undefined for any other error. */
@@ -93,28 +83,43 @@ function fieldErrors(err: unknown): { path: string; message: string }[] | undefi
   }));
 }
 
-/**
- * Why a write failed. A refused validation names each field by the path the
- * agent writes it at (Payload's own message names admin labels and tabs), and
- * the locale it was for: a publish validates one locale.
- */
-export function writeErrorMessage(
-  err: unknown,
-  req: PayloadRequest,
-  write: { locale?: string; publish: boolean },
-): string {
-  const errors = fieldErrors(err);
-  // Its own message says what to do; it isn't a field to fill in.
-  if (!errors || isSharedRowRefusal(err)) return errorMessage(err);
-  const required = req.t("validation:required");
-  const problems = errors.map(({ path, message }) =>
-    message === required ? `${path} is required` : `${path}: ${message.replace(/\.$/, "")}`,
-  );
+/** The locale a write went to: the one asked for, the request's, or the default. */
+function writtenLocale({ req, locale }: WriteContext): string | undefined {
   const localization = req.payload.config.localization;
-  const locale = localization ? (write.locale ?? localization.defaultLocale) : undefined;
-  const lead = `${write.publish ? "Not published" : "Not saved"}${locale ? ` in ${locale}` : ""}`;
-  const next = write.publish
-    ? ` Write ${errors.length === 1 ? "it" : "them"}${locale ? ` with locale "${locale}"` : ""} as a draft, then publish again.`
-    : "";
-  return `${lead}: ${problems.join("; ")}.${next}`;
+  if (!localization) return undefined;
+  const codes = localization.localeCodes;
+  return (
+    [locale, req.locale].find((code) => code && codes.includes(code)) ?? localization.defaultLocale
+  );
+}
+
+/**
+ * An error's message. A refused validation of a write names each field by the
+ * path the agent writes it at (Payload's own message names admin labels and
+ * tabs), and the locale it was for, since a publish validates one locale.
+ * Outside a write, Payload's message gets the per-field detail it leaves out.
+ */
+export function errorMessage(err: unknown, write?: WriteContext): string {
+  if (!(err instanceof Error)) return String(err);
+  const errors = fieldErrors(err);
+  if (!errors) return err.message;
+  // A shared-row refusal's own message says what to do; it isn't a field to fill in.
+  if (write && !isSharedRowRefusal(err)) {
+    const required = write.req.t("validation:required");
+    const problems = errors.map(({ path, message }) => {
+      if (message === required) return `${path || "a field"} is required`;
+      const text = message.replace(/\.$/, "");
+      return path ? `${path}: ${text}` : text;
+    });
+    const locale = writtenLocale(write);
+    const lead = `${write.publish ? "Not published" : "Not saved"}${locale ? ` in ${locale}` : ""}`;
+    const next = write.publish
+      ? ` Write ${errors.length === 1 ? "it" : "them"}${locale ? ` with locale "${locale}"` : ""} as a draft, then publish again.`
+      : "";
+    return `${lead}: ${problems.join("; ")}.${next}`;
+  }
+  const details = errors
+    .filter(({ message }) => message && !err.message.includes(message))
+    .map(({ path, message }) => `${path}: ${message}`);
+  return details.length ? `${err.message} (${details.join("; ")})` : err.message;
 }

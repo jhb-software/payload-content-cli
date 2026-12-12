@@ -24,6 +24,7 @@ const editor = lexicalEditor({
   features: ({ defaultFeatures }) => [
     ...defaultFeatures,
     BlocksFeature({
+      inlineBlocks: [{ slug: "badge", fields: [{ name: "label", type: "text" }] }],
       blocks: [
         {
           slug: "alert",
@@ -571,6 +572,87 @@ describe("create and update with rich text", () => {
     });
 
     expect(result).toEqual({ id: brief.id, status: "draft" });
+  });
+
+  it("edits text inside a stored node the editor no longer takes", async () => {
+    const brief = await payload.create({
+      collection: "briefs",
+      data: { content: richText(buildHeading("Odl", "h1")) } as never,
+      draft: true,
+    });
+
+    const result = await call({
+      collection: "briefs",
+      id: brief.id,
+      path: "content.0.children.0",
+      operation: "set",
+      value: { type: "text", text: "Old" },
+    });
+
+    expect(result.error).toBeUndefined();
+    expect((await find({ collection: "briefs", id: brief.id })).content).toEqual([
+      "content.0 h1: Old",
+    ]);
+  });
+
+  it("numbers a list item inserted into a list, so the draft also publishes", async () => {
+    const created = await tool("create", {
+      collection: "articles",
+      data: { title: "Visa", content: [{ type: "ol", items: ["a", "b"] }] },
+    });
+
+    await call({
+      collection: "articles",
+      id: created.id,
+      path: "content.0.children.1",
+      operation: "insert",
+      value: { type: "listitem", text: "new" },
+    });
+    const published = await tool("update", {
+      collection: "articles",
+      id: created.id,
+      data: {},
+      draft: false,
+    });
+
+    expect(published).toEqual({ id: created.id, status: "published" });
+    expect((await find({ collection: "articles", id: created.id })).content).toEqual([
+      "content.0 ol (3 items): a; new; b",
+    ]);
+  });
+
+  it("takes an inline block the field's editor allows", async () => {
+    const result = await tool("create", {
+      collection: "articles",
+      data: {
+        title: "Visa",
+        content: [
+          {
+            type: "p",
+            children: [{ type: "inlineBlock", fields: { blockType: "badge", label: "New" } }],
+          },
+        ],
+      },
+    });
+
+    expect(result).toEqual({ id: expect.any(Number), status: "draft" });
+  });
+
+  it("names the full path of a refused node inside rich text in a block", async () => {
+    const result = await tool("create", {
+      collection: "articles",
+      data: {
+        title: "Visa",
+        content: [
+          {
+            type: "block",
+            fields: { blockType: "alert", body: { root: { children: [{ text: "x" }] } } },
+          },
+        ],
+      },
+    });
+
+    expect(result.error).toMatch(/^content\.0\.fields\.body\.0: A node needs a "type"/);
   });
 
   it("takes a list node given only its listType and items as text, filling in what publishing checks", async () => {

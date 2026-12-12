@@ -1,4 +1,4 @@
-import type { Payload } from "payload";
+import { createLocalReq, type Payload } from "payload";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createMcpContentTools, type McpContentToolsOptions } from "../index.js";
 import { boot, call, open, toolNamed } from "./payload.js";
@@ -379,6 +379,20 @@ describe("update", () => {
       error:
         'Not published in de: title is required; teaser is required; slug: The slug is required. Write them with locale "de" as a draft, then publish again.',
     });
+  });
+
+  it("names the locale the request carries when a publish without one fails", async () => {
+    const req = await createLocalReq({ locale: "de" }, payload);
+    const create = toolNamed(createMcpContentTools(), "create");
+
+    const response = await create.handler(
+      { collection: "posts", data: { slug: "x" }, draft: false },
+      req,
+    );
+
+    expect(JSON.parse(response.content[0].text).error).toMatch(
+      /^Not published in de: title is required/,
+    );
   });
 
   it("names the default locale when a publish without one fails", async () => {

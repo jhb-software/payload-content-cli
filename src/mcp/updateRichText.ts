@@ -13,7 +13,7 @@ import {
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { explainMissingPath } from "./missingPath.js";
 import { findAddedProblem, isBlockNode, isRecord } from "./richTextChecks.js";
-import { errorMessage, hasDrafts, openTarget, writeErrorMessage } from "./target.js";
+import { errorMessage, hasDrafts, openTarget, type WriteContext } from "./target.js";
 
 const editSchema = z.object({
   path: z
@@ -30,7 +30,7 @@ const editSchema = z.object({
   value: jsonValue()
     .optional()
     .describe(
-      'For set and insert: a node as find shows it (insert also takes a list of nodes), or shorthand: {"type":"p","text":"…"}, {"type":"h2","text":"…"}, {"type":"ul","items":["…"]}, {"type":"text","text":"…"}, {"type":"block","fields":{"blockType":"…"}}, {"type":"upload","value":"<id>"} (relationTo defaults to media). A link to a URL, in a paragraph\'s children: {"type":"link","fields":{"linkType":"custom","url":"…"},"children":[{"type":"text","text":"…"}]}. Text is stored as given: the [ ], ** and * in outlines only mark links and formatting. For link: {"relationTo":"pages","value":"<id>"}, optionally "newTab":true. For a value inside a node, the new value.',
+      'For set and insert: a node as find shows it (insert also takes a list of nodes), or shorthand: {"type":"p","text":"…"}, {"type":"h2","text":"…"}, {"type":"ul","items":["…"]}, {"type":"listitem","text":"…"}, {"type":"text","text":"…"}, {"type":"block","fields":{"blockType":"…"}}, {"type":"upload","value":"<id>"} (relationTo defaults to media). A link to a URL, in a paragraph\'s children: {"type":"link","fields":{"linkType":"custom","url":"…"},"children":[{"type":"text","text":"…"}]}. Text is stored as given: the [ ], ** and * in outlines only mark links and formatting. For link: {"relationTo":"pages","value":"<id>"}, optionally "newTab":true. For a value inside a node, the new value.',
     ),
   text: z.string().optional().describe("For link: the text to wrap, as it appears."),
 });
@@ -268,6 +268,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
     },
     parameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const { edits, single } = toEdits(args as Record<string, unknown>);
         const parsed = argsSchema.parse(args);
@@ -394,24 +395,16 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
           overrideAccess: false,
           req,
         } as const;
-        const refused = (err: unknown) => {
-          throw new Error(
-            writeErrorMessage(err, req, { locale, publish: hasDrafts(config) && !draft }),
-          );
-        };
+        written = { req, locale, publish: guardDraft };
         if (target.kind === "global") {
-          await req.payload
-            .updateGlobal({ slug: target.slug, select: {}, ...write })
-            .catch(refused);
+          await req.payload.updateGlobal({ slug: target.slug, select: {}, ...write });
         } else {
-          await req.payload
-            .update({ collection: target.slug, id: id!, select: {}, ...write })
-            .catch(refused);
+          await req.payload.update({ collection: target.slug, id: id!, select: {}, ...write });
         }
         if (single) return jsonResult(singleResult);
         return jsonResult({ results, ...(shifted ? { shifted: true } : {}) });
       } catch (err) {
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };

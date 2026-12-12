@@ -19,7 +19,7 @@ import {
   errorMessage,
   hasDrafts,
   openTarget,
-  writeErrorMessage,
+  type WriteContext,
   type EntityConfig,
   type Target,
 } from "./target.js";
@@ -214,6 +214,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
     annotations: { title: "Create content", ...writeAnnotations },
     parameters: createParameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const parsed = createSchema.parse(args);
         const { target, config } = await openTarget(req, options, parsed.collection);
@@ -234,23 +235,20 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
         // `draft: false` alone never publishes; `_status` has to say so.
         if (drafts) data._status = draft ? "draft" : "published";
 
-        const doc = await req.payload
-          .create({
-            collection: target.slug,
-            data,
-            draft,
-            locale,
-            depth: 0,
-            select: {},
-            overrideAccess: false,
-            req,
-          })
-          .catch((err: unknown) => {
-            throw new Error(writeErrorMessage(err, req, { locale, publish: drafts && !draft }));
-          });
+        written = { req, locale, publish: drafts && !draft };
+        const doc = await req.payload.create({
+          collection: target.slug,
+          data,
+          draft,
+          locale,
+          depth: 0,
+          select: {},
+          overrideAccess: false,
+          req,
+        });
         return jsonResult(drafts ? { id: doc.id, status: data._status } : { id: doc.id });
       } catch (err) {
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };
@@ -288,6 +286,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
     annotations: { title: "Update content", ...writeAnnotations },
     parameters: updateParameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const parsed = updateSchema.parse(args);
         const { collection, id } = parsed;
@@ -341,17 +340,13 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           req,
         };
 
-        const refused = (err: unknown) => {
-          // Answered below, with how to replace the rows on purpose.
-          if (isSharedRowRefusal(err)) throw err;
-          throw new Error(writeErrorMessage(err, req, { locale, publish: drafts && !draft }));
-        };
+        written = { req, locale, publish: drafts && !draft };
         if (target.kind === "global") {
-          await req.payload.updateGlobal({ slug: target.slug, ...write }).catch(refused);
+          await req.payload.updateGlobal({ slug: target.slug, ...write });
           return jsonResult(status);
         }
         if (id !== undefined) {
-          await req.payload.update({ collection: target.slug, id, ...write }).catch(refused);
+          await req.payload.update({ collection: target.slug, id, ...write });
           return jsonResult({ id, ...status });
         }
 
@@ -387,7 +382,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
             `${err.message} To replace the rows and drop those translations on purpose, pass replaceRows: true.`,
           );
         }
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };

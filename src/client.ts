@@ -110,6 +110,23 @@ function flattenToQueryParams(prefix: string, obj: unknown): Record<string, stri
   return params;
 }
 
+/**
+ * An API path whose interpolated values (slugs, ids) are each encoded as one
+ * path segment, so an id like `../users/1` or `1?depth=10` can't reach another
+ * endpoint or add query parameters. `.` and `..` mean a path step whatever their
+ * encoding, so they are refused.
+ */
+function apiPath(strings: TemplateStringsArray, ...values: (string | number)[]): string {
+  return strings.reduce((out, part, i) => {
+    if (i === values.length) return out + part;
+    const value = String(values[i]);
+    if (value === "" || value === "." || value === "..") {
+      throw new CliError(`Invalid id or slug in a request path: "${value}".`);
+    }
+    return out + part + encodeURIComponent(value);
+  }, "");
+}
+
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 500;
 
@@ -329,7 +346,7 @@ export class PayloadClient {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
     if (options?.overrideLock !== undefined) params.overrideLock = String(options.overrideLock);
-    return this.request<Record<string, unknown>>(`/${slug}/${id}`, {
+    return this.request<Record<string, unknown>>(apiPath`/${slug}/${id}`, {
       method: "DELETE",
       params,
     });
@@ -350,7 +367,7 @@ export class PayloadClient {
     this.addCommonParams(params, options);
     if (options?.overrideLock !== undefined) params.overrideLock = String(options.overrideLock);
     Object.assign(params, flattenToQueryParams("where", where));
-    return this.request<unknown>(`/${slug}`, {
+    return this.request<unknown>(apiPath`/${slug}`, {
       method: "DELETE",
       params,
     });
@@ -364,7 +381,7 @@ export class PayloadClient {
     const params: Record<string, string> = { limit: "0" };
     if (options?.trash) params.trash = "true";
     if (where) Object.assign(params, flattenToQueryParams("where", where));
-    const result = await this.request<PaginatedResponse>(`/${slug}`, {
+    const result = await this.request<PaginatedResponse>(apiPath`/${slug}`, {
       params,
     });
     return result.totalDocs;
@@ -374,7 +391,7 @@ export class PayloadClient {
     try {
       const result = await this.request<{
         user: Record<string, unknown> | null;
-      }>(`/${authCollection}/me`);
+      }>(apiPath`/${authCollection}/me`);
       return result.user;
     } catch (err) {
       if (err instanceof PayloadApiError && err.isNotFound) {
@@ -490,7 +507,7 @@ export class PayloadClient {
     this.addCommonParams(params, options);
     this.addPaginationParams(params, options);
 
-    return this.request<PaginatedResponse>(`/${slug}`, { params });
+    return this.request<PaginatedResponse>(apiPath`/${slug}`, { params });
   }
 
   async getAllCollectionDocs(
@@ -546,7 +563,7 @@ export class PayloadClient {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
 
-    return this.request<Record<string, unknown>>(`/globals/${slug}`, {
+    return this.request<Record<string, unknown>>(apiPath`/globals/${slug}`, {
       params,
     });
   }
@@ -567,7 +584,7 @@ export class PayloadClient {
   ): Promise<Record<string, unknown>> {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
-    return this.request<Record<string, unknown>>(`/${slug}/${id}`, { params });
+    return this.request<Record<string, unknown>>(apiPath`/${slug}/${id}`, { params });
   }
 
   async createDoc(
@@ -597,7 +614,7 @@ export class PayloadClient {
     });
     this.addPublishParams(params, options);
     const body = options?.draft ? { ...data, _status: "draft" } : data;
-    const result = await this.request<{ doc: Record<string, unknown> }>(`/${slug}`, {
+    const result = await this.request<{ doc: Record<string, unknown> }>(apiPath`/${slug}`, {
       method: "POST",
       body,
       params,
@@ -642,7 +659,7 @@ export class PayloadClient {
       formData.append("_payload", JSON.stringify(docData));
     }
 
-    const result = await this.request<{ doc: Record<string, unknown> }>(`/${slug}`, {
+    const result = await this.request<{ doc: Record<string, unknown> }>(apiPath`/${slug}`, {
       method: "POST",
       formData,
       params,
@@ -674,12 +691,27 @@ export class PayloadClient {
     this.addPublishParams(params, options);
     if (options?.overrideLock !== undefined) params.overrideLock = String(options.overrideLock);
     const body = options?.draft ? { ...data, _status: "draft" } : data;
-    const result = await this.request<{ doc: Record<string, unknown> }>(`/${slug}/${id}`, {
+    const result = await this.request<{ doc: Record<string, unknown> }>(apiPath`/${slug}/${id}`, {
       method: "PATCH",
       body,
       params,
     });
     return result.doc;
+  }
+
+  async updateDocs(
+    slug: string,
+    where: Record<string, unknown>,
+    data: Record<string, unknown>,
+    options?: Parameters<PayloadClient["updateDoc"]>[3],
+  ): Promise<unknown> {
+    const params: Record<string, string> = {};
+    this.addCommonParams(params, options);
+    this.addPublishParams(params, options);
+    if (options?.overrideLock !== undefined) params.overrideLock = String(options.overrideLock);
+    Object.assign(params, flattenToQueryParams("where", where));
+    const body = options?.draft ? { ...data, _status: "draft" } : data;
+    return this.request<unknown>(apiPath`/${slug}`, { method: "PATCH", body, params });
   }
 
   async getVersions(
@@ -701,7 +733,7 @@ export class PayloadClient {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
     this.addPaginationParams(params, options);
-    return this.request<PaginatedResponse>(`/${slug}/versions`, { params });
+    return this.request<PaginatedResponse>(apiPath`/${slug}/versions`, { params });
   }
 
   async getVersion(
@@ -716,7 +748,7 @@ export class PayloadClient {
   ): Promise<Record<string, unknown>> {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
-    return this.request<Record<string, unknown>>(`/${slug}/versions/${id}`, {
+    return this.request<Record<string, unknown>>(apiPath`/${slug}/versions/${id}`, {
       params,
     });
   }
@@ -736,7 +768,7 @@ export class PayloadClient {
     if (options?.populate) {
       Object.assign(params, flattenToQueryParams("populate", options.populate));
     }
-    return this.request<Record<string, unknown>>(`/${slug}/versions/${id}`, {
+    return this.request<Record<string, unknown>>(apiPath`/${slug}/versions/${id}`, {
       method: "POST",
       params,
     });
@@ -760,7 +792,7 @@ export class PayloadClient {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
     this.addPaginationParams(params, options);
-    return this.request<PaginatedResponse>(`/globals/${slug}/versions`, {
+    return this.request<PaginatedResponse>(apiPath`/globals/${slug}/versions`, {
       params,
     });
   }
@@ -776,7 +808,9 @@ export class PayloadClient {
   ): Promise<Record<string, unknown>> {
     const params: Record<string, string> = {};
     this.addCommonParams(params, options);
-    return this.request<Record<string, unknown>>(`/globals/${slug}/versions/${id}`, { params });
+    return this.request<Record<string, unknown>>(apiPath`/globals/${slug}/versions/${id}`, {
+      params,
+    });
   }
 
   async restoreGlobalVersion(
@@ -794,7 +828,7 @@ export class PayloadClient {
     if (options?.populate) {
       Object.assign(params, flattenToQueryParams("populate", options.populate));
     }
-    return this.request<Record<string, unknown>>(`/globals/${slug}/versions/${id}`, {
+    return this.request<Record<string, unknown>>(apiPath`/globals/${slug}/versions/${id}`, {
       method: "POST",
       params,
     });
@@ -815,7 +849,7 @@ export class PayloadClient {
     this.addCommonParams(params, options);
     if (options?.draft !== undefined) params.draft = String(options.draft);
     const result = await this.request<{ doc: Record<string, unknown> }>(
-      `/${slug}/${id}/duplicate`,
+      apiPath`/${slug}/${id}/duplicate`,
       { method: "POST", params },
     );
     return result.doc;
@@ -841,7 +875,7 @@ export class PayloadClient {
     this.addCommonParams(params, options);
     this.addPublishParams(params, options);
     const body = options?.draft ? { ...data, _status: "draft" } : data;
-    return this.request<Record<string, unknown>>(`/globals/${slug}`, {
+    return this.request<Record<string, unknown>>(apiPath`/globals/${slug}`, {
       method: "POST",
       body,
       params,

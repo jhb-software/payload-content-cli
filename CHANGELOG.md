@@ -34,6 +34,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 
 ### CLI and `./lexical`
 
+- fix: ids and slugs are encoded in request URLs, so an id like `../users/1` or `1?depth=10` stays an id of the collection it was given for instead of reaching another endpoint or adding query parameters. `.` and `..` are refused. `update --where` takes the same where syntax as `find` and `delete` (nested `and`/`or` included) and now applies `--locale`, `--draft` and the other update options.
 - fix: `pull`, `push`, `status` and `diff` refuse a `.manifest.json` that lists a path outside the content directory, instead of reading or deleting files there.
 - feat: outlines (CLI `lexical read`, `readAtPath`, MCP `find`) show link text in brackets and bold and italic text as `**…**` and `*…*`, up to 120 characters of a node's text.
 - feat: `insert` takes a list of nodes, inserting them in order at one index.

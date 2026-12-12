@@ -1,6 +1,7 @@
 import { z } from "zod";
 import dotenv from "dotenv";
 import type { Profile } from "./profiles.js";
+import { CliError } from "./errors.js";
 
 const configSchema = z.object({
   payloadUrl: z.url().optional(),
@@ -11,13 +12,9 @@ const configSchema = z.object({
 
 export type Config = z.infer<typeof configSchema>;
 
-// Load .env into a separate bag rather than process.env. This lets us treat
-// .env as a fallback that only applies when no profile is selected — matching
-// AWS/Stripe CLI behavior where ambient cwd config does not silently shadow
-// an explicit profile selection. Real env vars (set in the shell) still
-// override profile values, and we warn when that happens.
-// Loaded lazily so importing this module (e.g. via the library entry point)
-// does not touch the filesystem.
+// Load .env into a separate bag rather than process.env, so each value's
+// source stays known. Loaded lazily so importing this module (e.g. via the
+// library entry point) does not touch the filesystem.
 let dotenvBag: Record<string, string> | undefined;
 
 function getDotenvBag(): Record<string, string> {
@@ -28,55 +25,107 @@ function getDotenvBag(): Record<string, string> {
   return dotenvBag;
 }
 
-const warnedKeys = new Set<string>();
+/** The server to talk to and how to authenticate: always taken from one source. */
+interface Connection {
+  payloadUrl?: string;
+  apiKey?: string;
+  authCollection?: string;
+}
+
+const CONNECTION_VARS = {
+  payloadUrl: "PAYLOAD_URL",
+  apiKey: "PAYLOAD_API_KEY",
+  authCollection: "PAYLOAD_AUTH_COLLECTION",
+} as const;
+
+function connectionFromVars(vars: Record<string, string | undefined>): Connection {
+  return {
+    payloadUrl: vars.PAYLOAD_URL || undefined,
+    apiKey: vars.PAYLOAD_API_KEY || undefined,
+    authCollection: vars.PAYLOAD_AUTH_COLLECTION || undefined,
+  };
+}
+
+// A source answers for the connection once it names a server or a key. An auth
+// collection on its own doesn't make it the source.
+const isSet = (connection: Connection | undefined): connection is Connection =>
+  connection?.payloadUrl !== undefined || connection?.apiKey !== undefined;
+
+const warned = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(`Warning: ${message}`);
+}
+
+/**
+ * The connection comes whole from the first source that sets its URL or key:
+ * the shell's environment variables, then the profile (from --profile or
+ * PAYLOAD_PROFILE), then .env (only when no profile is selected). A source
+ * that names a server without its key, or a key without its server, is
+ * refused rather than completed from another source.
+ */
+function resolveConnection(profile: Profile | undefined): Connection {
+  const sources: [string, Connection | undefined][] = [
+    ["the environment", connectionFromVars(process.env)],
+    [
+      "the profile",
+      profile && {
+        payloadUrl: profile.payloadUrl,
+        apiKey: profile.apiKey,
+        authCollection: profile.authCollection,
+      },
+    ],
+    [".env", profile ? undefined : connectionFromVars(getDotenvBag())],
+  ];
+  const chosen = sources.find(([, connection]) => isSet(connection));
+  if (!chosen) return {};
+  const [source, connection] = chosen as [string, Connection];
+
+  const set = (["payloadUrl", "apiKey"] as const).filter((key) => connection[key] !== undefined);
+  if (set.length === 1) {
+    const missing = set[0] === "payloadUrl" ? "apiKey" : "payloadUrl";
+    const elsewhere = sources.find(([, other]) => other?.[missing] !== undefined)?.[0];
+    throw new CliError(
+      `${CONNECTION_VARS[set[0]]} is set in ${source} but ${CONNECTION_VARS[missing]} is not` +
+        (elsewhere ? ` (it is set in ${elsewhere}, which is not combined with ${source})` : "") +
+        `. The URL and API key must come from the same place: set both in ${source}, ` +
+        `or use a profile ('payload-content profile add <name>').`,
+    );
+  }
+
+  if (source === "the environment" && isSet(sources[1][1])) {
+    warnOnce(
+      "using the connection from environment variables; the profile's URL and API key are ignored.",
+    );
+  }
+  if (source !== "the environment" && process.env.PAYLOAD_AUTH_COLLECTION) {
+    warnOnce(
+      `PAYLOAD_AUTH_COLLECTION from the environment is ignored, because the URL and API key come from ${source}.`,
+    );
+  }
+  return connection;
+}
 
 function resolveEnv(key: string, hasProfile: boolean): string | undefined {
   return process.env[key] ?? (hasProfile ? undefined : getDotenvBag()[key]);
 }
 
-function warnIfShadowed(
-  key: string,
-  profileValue: string | undefined,
-  envValue: string | undefined,
-): void {
-  if (
-    profileValue === undefined ||
-    envValue === undefined ||
-    profileValue === envValue ||
-    warnedKeys.has(key)
-  ) {
-    return;
-  }
-  warnedKeys.add(key);
-  console.warn(`Warning: profile value for ${key} is overridden by environment variable ${key}.`);
-}
-
 /**
- * Resolution order (last wins):
- * 1. Profile values (from --profile or PAYLOAD_PROFILE)
- * 2. .env (only when no profile is selected)
- * 3. Real environment variables (process.env)
- * 4. Explicit overrides (programmatic callers)
+ * The connection (URL, API key, auth collection) is resolved as one unit; see
+ * `resolveConnection`. The output directory resolves on its own: profile, then
+ * .env (only when no profile is selected), then environment variables. Explicit
+ * overrides (programmatic callers) beat everything.
  */
 export function loadConfig(overrides?: Partial<Config>, profile?: Profile): Config {
-  const hasProfile = profile !== undefined;
-
-  const url = resolveEnv("PAYLOAD_URL", hasProfile);
-  const apiKey = resolveEnv("PAYLOAD_API_KEY", hasProfile);
-  const authCollection = resolveEnv("PAYLOAD_AUTH_COLLECTION", hasProfile);
-  const outputDir = resolveEnv("PAYLOAD_OUTPUT_DIR", hasProfile);
-
-  if (hasProfile) {
-    warnIfShadowed("PAYLOAD_URL", profile.payloadUrl, url);
-    warnIfShadowed("PAYLOAD_API_KEY", profile.apiKey, apiKey);
-    warnIfShadowed("PAYLOAD_AUTH_COLLECTION", profile.authCollection, authCollection);
-    warnIfShadowed("PAYLOAD_OUTPUT_DIR", profile.outputDir, outputDir);
-  }
+  const connection = resolveConnection(profile);
+  const outputDir = resolveEnv("PAYLOAD_OUTPUT_DIR", profile !== undefined);
 
   return configSchema.parse({
-    payloadUrl: overrides?.payloadUrl ?? url ?? profile?.payloadUrl,
-    apiKey: overrides?.apiKey ?? apiKey ?? profile?.apiKey,
-    authCollection: authCollection ?? profile?.authCollection ?? "api-keys",
+    payloadUrl: overrides?.payloadUrl ?? connection.payloadUrl,
+    apiKey: overrides?.apiKey ?? connection.apiKey,
+    authCollection: overrides?.authCollection ?? connection.authCollection ?? "api-keys",
     outputDir: overrides?.outputDir ?? outputDir ?? profile?.outputDir ?? "content",
   });
 }

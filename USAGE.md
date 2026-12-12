@@ -773,9 +773,15 @@ payload-content profile show dev                                      # show a p
 payload-content profile remove old-project                            # delete a profile
 ```
 
-**Resolution order** (last wins): profile → `.env` (only when no profile is selected) → real environment variables → explicit overrides.
+**Resolution order.** The URL, API key and auth collection always come together from one place: the first of these that sets `PAYLOAD_URL` or `PAYLOAD_API_KEY`.
 
-Selecting a profile via `--profile` or `PAYLOAD_PROFILE` opts out of `.env` autoloading so an ambient `.env` in your cwd cannot silently shadow profile credentials. Real environment variables (set in your shell) still override profile values to match AWS/Stripe CLI behavior, and a warning is printed when this happens.
+1. Environment variables set in your shell
+2. The selected profile (`--profile` or `PAYLOAD_PROFILE`)
+3. `.env` in the current directory (only when no profile is selected)
+
+If that place sets the URL without the key, or the key without the URL, the CLI stops with an error instead of taking the other half from somewhere else. Set both together, or keep them in a profile. To keep the key out of a project's `.env`, use a profile with `--keychain` or `--credential-command` (below). When shell variables take over from a selected profile, a warning says so.
+
+`PAYLOAD_OUTPUT_DIR` resolves on its own, in the same order.
 
 Flags for `profile add`: `--url`, `--api-key`, `--credential-command`, `--keychain`, `--keychain-prompt`, `--auth-collection`, `--output-dir`.
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- fix!: the CLI takes the URL, API key and auth collection together from one place (shell, profile or `.env`), and stops with an error when that place sets only the URL or only the key. It no longer combines, say, a `PAYLOAD_URL` from `.env` with a `PAYLOAD_API_KEY` from the shell.
 - feat!: the MCP `updateRichText` requires `edits` and no longer takes the deprecated single `path`, `operation`, `value` and `text`, nor answers with a single edit's `count` and `note`. A client still on the old schema gets an error showing the `edits` shape to send instead.
 - feat: `richTextWritePlugin()` from `/plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path. `/lexical` exports `toRichText`.
 - fix: the MCP `create` and `update` convert shorthand inside Lexical blocks, keep a stored custom node's own `text` and `items`, and store a complete tree as sent.

@@ -111,6 +111,7 @@ program
       output += `  PAYLOAD_AUTH_COLLECTION  Auth collection slug (default: "api-keys")\n`;
       output += `  PAYLOAD_OUTPUT_DIR       Local content directory (default: "content")\n`;
       output += `  PAYLOAD_PROFILE          Default profile name (same as --profile)\n`;
+      output += `Set PAYLOAD_URL and PAYLOAD_API_KEY in the same place (shell, profile or .env).\n`;
       output += `\nQuick start: set PAYLOAD_URL and PAYLOAD_API_KEY, then run 'payload-content me' to verify.\n`;
       output += `Tip: use 'payload-content profile add <name>' to save connection settings for reuse.\n`;
 

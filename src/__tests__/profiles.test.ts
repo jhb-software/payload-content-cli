@@ -322,59 +322,72 @@ describe("loadConfig with profile", () => {
 
   it("explicit overrides beat both env and profile", async () => {
     vi.stubEnv("PAYLOAD_URL", "http://env-url:3000");
+    vi.stubEnv("PAYLOAD_API_KEY", "env-key");
 
     try {
       const { loadConfig } = await import("../config.js");
       const config = loadConfig(
         { payloadUrl: "http://override:3000" },
-        { payloadUrl: "http://profile:3000" },
+        { payloadUrl: "http://profile:3000", apiKey: "profile-key" },
       );
 
       expect(config.payloadUrl).toBe("http://override:3000");
+      expect(config.apiKey).toBe("env-key");
     } finally {
       vi.unstubAllEnvs();
     }
   });
 
-  it("warns once when a real env var shadows a profile value", async () => {
-    vi.stubEnv("PAYLOAD_API_KEY", "env-key");
+  it("takes the auth collection from the profile that supplies the URL and key", async () => {
+    vi.stubEnv("PAYLOAD_URL", "");
+    vi.stubEnv("PAYLOAD_API_KEY", "");
+    vi.stubEnv("PAYLOAD_AUTH_COLLECTION", "env-auth");
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.resetModules();
 
     try {
       const { loadConfig } = await import("../config.js");
-      loadConfig(undefined, {
+      const config = loadConfig(undefined, {
         payloadUrl: "http://profile:3000",
         apiKey: "profile-key",
-      });
-      loadConfig(undefined, {
-        payloadUrl: "http://profile:3000",
-        apiKey: "profile-key",
+        authCollection: "profile-auth",
       });
 
-      const apiKeyWarnings = warnSpy.mock.calls.filter((c) =>
-        String(c[0]).includes("PAYLOAD_API_KEY"),
-      );
-      expect(apiKeyWarnings.length).toBe(1);
+      expect(config.payloadUrl).toBe("http://profile:3000");
+      expect(config.authCollection).toBe("profile-auth");
     } finally {
       warnSpy.mockRestore();
       vi.unstubAllEnvs();
     }
   });
 
-  it("does not warn when env value matches profile value", async () => {
-    vi.stubEnv("PAYLOAD_API_KEY", "same-key");
+  it("refuses a key from the environment with the profile's URL", async () => {
+    vi.stubEnv("PAYLOAD_URL", "");
+    vi.stubEnv("PAYLOAD_API_KEY", "env-key");
+
+    try {
+      const { loadConfig } = await import("../config.js");
+      expect(() =>
+        loadConfig(undefined, { payloadUrl: "http://profile:3000", apiKey: "profile-key" }),
+      ).toThrow("PAYLOAD_API_KEY is set in the environment but PAYLOAD_URL is not");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("warns once that the profile's connection is ignored when the environment sets one", async () => {
+    vi.stubEnv("PAYLOAD_URL", "http://env-url:3000");
+    vi.stubEnv("PAYLOAD_API_KEY", "env-key");
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.resetModules();
 
     try {
       const { loadConfig } = await import("../config.js");
-      loadConfig(undefined, { apiKey: "same-key" });
+      const profile = { payloadUrl: "http://profile:3000", apiKey: "profile-key" };
+      loadConfig(undefined, profile);
+      loadConfig(undefined, profile);
 
-      const apiKeyWarnings = warnSpy.mock.calls.filter((c) =>
-        String(c[0]).includes("PAYLOAD_API_KEY"),
-      );
-      expect(apiKeyWarnings.length).toBe(0);
+      const warnings = warnSpy.mock.calls.filter((c) => String(c[0]).includes("profile"));
+      expect(warnings.length).toBe(1);
     } finally {
       warnSpy.mockRestore();
       vi.unstubAllEnvs();

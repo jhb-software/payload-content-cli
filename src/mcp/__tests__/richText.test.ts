@@ -1662,31 +1662,14 @@ describe("updateRichText with several edits", () => {
     expect(await outline(id)).toEqual(["content.0 p: Changed"]);
   });
 
-  it("still takes one edit as path and operation, answering as before, for clients that cached the old schema", async () => {
-    const id = await createParagraphs("One", "Two");
+  it("refuses one edit sent as a top-level path, showing the edits shape, saving nothing", async () => {
+    const id = await createParagraphs("One");
 
     const answer = await batch({ collection: "posts", id, path: "content.0", operation: "delete" });
 
-    expect(answer).toEqual({
-      deleted: "content.0 p: One",
-      count: 1,
-      note: "Nodes after content.0 moved up by one.",
-    });
-    expect(await outline(id)).toEqual(["content.0 p: Two"]);
-  });
-
-  it("refuses edits sent alongside a single path, saving nothing", async () => {
-    const id = await createParagraphs("One");
-
-    const answer = await batch({
-      collection: "posts",
-      id,
-      path: "content.0",
-      operation: "delete",
-      edits: [{ path: "content.0", operation: "set", value: { type: "p", text: "Changed" } }],
-    });
-
-    expect(answer.error).toMatch(/either edits or path/);
+    expect(answer.error).toContain("path, operation, value and text go inside each edit");
+    // The SDK may serialize the message as JSON, escaping its quotes.
+    expect(answer.error).toMatch(/\{\\?"edits\\?":\[\{\\?"path\\?"/);
     expect(await outline(id)).toEqual(["content.0 p: One"]);
   });
 });

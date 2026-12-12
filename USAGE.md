@@ -367,6 +367,8 @@ PAYLOAD_AUTH_COLLECTION=api-keys  # default
 PAYLOAD_OUTPUT_DIR=content        # default: directory for pulled content
 ```
 
+`PAYLOAD_URL` must use `https://`, except for localhost, private IPs (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `169.254.x`, IPv6 `fc`/`fd`/`fe80`) and internal host names (no dot, `*.localhost`, or ending in `.local`, `.internal`, `.lan`, `.home.arpa`), so the API key isn't sent unencrypted across the internet.
+
 Or point `.env` at a saved profile instead of the URL and key: `PAYLOAD_PROFILE=my-profile`. A selected profile replaces the whole `.env` connection, so don't set both.
 
 ### Verify and discover

@@ -38,6 +38,11 @@ export {
   preserveSharedRowsPlugin,
   type PreserveSharedRowsPluginOptions,
 } from "./preserveSharedRows.js";
+export {
+  richTextWritePlugin,
+  type RichTextWriteHookArgs,
+  type RichTextWritePluginOptions,
+} from "./richTextWrite.js";
 export type {
   EndpointSchema,
   EntitySchema,

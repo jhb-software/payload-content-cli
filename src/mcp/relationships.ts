@@ -40,9 +40,9 @@ export function relationshipRefusal(
   configBlocks: Block[] = [],
 ): string | undefined {
   let found: string | undefined;
-  eachDataField(fields, data, configBlocks, (field, holder, path) => {
+  eachDataField(fields, data, configBlocks, (field, holder, key, path) => {
     if (found || (field.type !== "relationship" && field.type !== "upload")) return;
-    const value = holder[field.name];
+    const value = holder[key];
     if (value === null || value === undefined) return;
     // Payload takes a single value for a hasMany field as a list of one.
     const values = field.hasMany && Array.isArray(value) ? value : [value];

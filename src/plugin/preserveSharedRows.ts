@@ -11,20 +11,20 @@
 import type {
   Block,
   CollectionBeforeOperationHook,
-  Config,
   Field,
   GlobalBeforeOperationHook,
   PayloadRequest,
   Plugin,
   Where,
 } from "payload";
-import { ValidationError } from "payload";
 import {
   findDroppedSharedRows,
   hasSharedRows,
   writesSharedRows,
   type SharedRowViolation,
 } from "./sharedRows.js";
+import { isObject } from "../mcp/dataFields.js";
+import { beforeOperationPlugin, refuseWrite } from "./hooks.js";
 
 /**
  * Set `context[ALLOW_SHARED_ROW_REPLACEMENT] = true` on an operation to replace
@@ -65,34 +65,21 @@ function reject(
   slug: string,
   id?: number | string,
 ): never {
-  const error = new ValidationError(
-    {
-      id,
-      collection: slug,
-      errors: violations.map((violation) => ({
-        path: violation.path,
-        message: describe(violation),
-      })),
-      req,
-    },
-    req.t,
+  refuseWrite(
+    [REFUSAL_PREFIX, ...violations.map(describe)].join(" "),
+    violations.map((violation) => ({ path: violation.path, message: describe(violation) })),
+    req,
+    { collection: slug, id },
   );
-  // ValidationError's own message only names the fields, which tells a caller
-  // nothing about what to do differently, and most error paths drop
-  // `data.errors`. So the instructions go into the message itself.
-  error.message = [REFUSAL_PREFIX, ...violations.map(describe)].join(" ");
-  throw error;
 }
 
 type Data = Record<string, unknown>;
-
-const isRecord = (doc: unknown): doc is Data => typeof doc === "object" && doc !== null;
 
 /** Whether a write is worth reading the stored document for. */
 const shouldCheck = (fields: Field[], data: unknown, req: PayloadRequest): data is Data =>
   Boolean(req.payload.config.localization) &&
   req.context?.[ALLOW_SHARED_ROW_REPLACEMENT] !== true &&
-  isRecord(data) &&
+  isObject(data) &&
   writesSharedRows(fields, data, req.payload.config.blocks as Block[] | undefined);
 
 /**
@@ -114,7 +101,7 @@ function check(
   const violations = findDroppedSharedRows(
     fields,
     data,
-    isRecord(existing) ? existing : undefined,
+    isObject(existing) ? existing : undefined,
     req.payload.config.blocks as Block[] | undefined,
   );
   if (violations.length > 0) reject(violations, req, slug, id);
@@ -191,40 +178,17 @@ const globalHook: GlobalBeforeOperationHook = async ({ args, operation, global }
  * ```
  */
 export function preserveSharedRowsPlugin(options: PreserveSharedRowsPluginOptions = {}): Plugin {
-  const plugin: Plugin = (config: Config): Config => {
+  return beforeOperationPlugin({
+    collection: collectionHook,
+    global: globalHook,
     // Payload drops `localized` without localization only after plugins run.
-    if (!config.localization) return config;
-    const configBlocks = config.blocks as Block[] | undefined;
-    const guards = (list: string[] | undefined, slug: string, fields: Field[]) =>
-      (!list || list.includes(slug)) && hasSharedRows(fields, configBlocks);
-    return {
-      ...config,
-      collections: (config.collections ?? []).map((collection) =>
-        guards(options.collections, collection.slug, collection.fields)
-          ? {
-              ...collection,
-              hooks: {
-                ...collection.hooks,
-                // First, so no other hook rewrites the rows before they are checked.
-                beforeOperation: [collectionHook, ...(collection.hooks?.beforeOperation ?? [])],
-              },
-            }
-          : collection,
-      ),
-      globals: (config.globals ?? []).map((global) =>
-        guards(options.globals, global.slug, global.fields)
-          ? {
-              ...global,
-              hooks: {
-                ...global.hooks,
-                beforeOperation: [globalHook, ...(global.hooks?.beforeOperation ?? [])],
-              },
-            }
-          : global,
-      ),
-    };
-  };
-  // Payload runs plugins by ascending order (default 0).
-  plugin.order = 1000;
-  return plugin;
+    applies: (config, kind, slug, fields) => {
+      const list = kind === "collection" ? options.collections : options.globals;
+      return (
+        Boolean(config.localization) &&
+        (!list || list.includes(slug)) &&
+        hasSharedRows(fields, config.blocks as Block[] | undefined)
+      );
+    },
+  });
 }

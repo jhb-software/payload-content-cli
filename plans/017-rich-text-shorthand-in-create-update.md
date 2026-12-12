@@ -1,11 +1,13 @@
 ---
 title: Rich-text shorthand in CLI create/update data
 type: feature
-status: draft
+status: done
 priority: high
 ---
 
 # Rich-text shorthand in CLI create/update data
+
+Superseded by plan 023: with `richTextWritePlugin()` on the server, the CLI sends shorthand as is and the server converts it.
 
 The MCP `create` and `update` take a rich-text field as a list of nodes in the shorthand `lexical insert` already accepts (`{"type":"p","text":"…"}`, `{"type":"h2","text":"…"}`, `{"type":"ul","items":[…]}`, `{"type":"upload","value":"<id>"}`, …), or as `{root: {children}}`. The CLI's `create`/`update --data`/`--file` need the full Lexical tree, so agents hand-write hundreds of lines of Lexical JSON for a new document.
 

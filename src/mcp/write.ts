@@ -198,7 +198,10 @@ async function prepareRichText(
   stored: Record<string, unknown> | undefined,
 ): Promise<string | undefined> {
   const blocks = req.payload.config.blocks ?? [];
-  const fields = hydrateRichText(config.fields, data, blocks, objectsIn(stored));
+  const fields = hydrateRichText(config.fields, data, {
+    configBlocks: blocks,
+    kept: objectsIn(stored),
+  });
   for (const field of fields) {
     const problem = await findAddedProblem(stored?.[field], data[field], target, field, req);
     if (problem) return problem;

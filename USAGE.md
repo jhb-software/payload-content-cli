@@ -166,6 +166,8 @@ Alongside them, each covering every rich text at or below a path (`""` for the w
 - `extractRichTextLinks(doc, path)` — internal links and their targets.
 - `diffRichText(source, target, path)` — links and blocks only one locale variant has.
 
+`toRichText(value, path)` converts one rich-text value as `richTextWritePlugin` does, for rich text the plugin can't reach, such as inside a JSON field. Rich text nested in a block must be `{root: {children}}` there.
+
 For walking rich text yourself, the module exports its node types: `LexicalRoot`, `LexicalNode`, `LexicalElementNode`, `LexicalTextNode`, `LexicalLinkNode` (`link`/`autolink`, with `fields.linkType`, `url` and `doc`), and `RichTextValue`, what a rich-text field stores (`{ root }`).
 
 Fetching and saving stay yours, and with them the decisions the CLI can't make for you: access control (`overrideAccess: false`), which locale, and whether the write is a draft.
@@ -292,6 +294,23 @@ const healthTool: McpTool = {
   },
 };
 ```
+
+### Store rich text as Lexical on every write
+
+Payload saves a draft without validating it, so rich text written in any shape but full Lexical is stored as sent, and the editor can't open it. `richTextWritePlugin` converts every rich-text value a create or update writes, as the MCP tools do:
+
+```ts
+import { richTextWritePlugin } from "@jhb.software/payload-content-cli/plugin";
+
+export default buildConfig({ plugins: [richTextWritePlugin()] });
+```
+
+- Rich text may be written as a list of nodes or `{root: {children}}`, nodes as read or as shorthand (`{type: "p", text}`, `{type: "h2", text}`, `{type: "ul", items}`, …), at any depth, inside Lexical blocks and in every locale of a `locale: "all"` write.
+- A complete tree, as the admin panel sends it, is stored as sent. A value that isn't rich text is refused with its path (`sections.0.body`, `summary.de`, `content.2`).
+- It runs in `beforeOperation`, before your own hooks and Payload's access checks, on every collection and global, including those other plugins add. Stored values sent back unchanged are checked too.
+- `skip` leaves a write as sent, e.g. one copying stored documents: `richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })`.
+
+The CLI sends shorthand as is, so it needs the plugin on the server.
 
 ### Keep translations of shared rows
 

@@ -679,6 +679,49 @@ describe("create and update with rich text", () => {
     ]);
   });
 
+  it("create takes a bare list of shorthand nodes in a Lexical block's rich text", async () => {
+    const result = await tool("create", {
+      collection: "articles",
+      data: {
+        title: "Visa",
+        content: [
+          { type: "block", fields: { blockType: "alert", body: [{ type: "p", text: "In" }] } },
+        ],
+      },
+    });
+
+    const stored: any = await payload.findByID({
+      collection: "articles",
+      id: result.id,
+      draft: true,
+    });
+    expect(stored.content.root.children[0].fields.body).toMatchObject({
+      root: { type: "root", version: 1, children: [{ type: "paragraph", version: 1 }] },
+    });
+  });
+
+  it("stores a complete tree as sent, even one the package's own check would refuse", async () => {
+    // A text node without its text, as older content may hold.
+    const content = richText({
+      type: "paragraph",
+      direction: "ltr",
+      format: "",
+      indent: 0,
+      version: 1,
+      textFormat: 0,
+      textStyle: "",
+      children: [{ type: "text", detail: 0, format: 0, mode: "normal", style: "", version: 1 }],
+    });
+
+    const result = await tool("create", {
+      collection: "articles",
+      data: { title: "Old", content },
+    });
+
+    const stored = await payload.findByID({ collection: "articles", id: result.id, draft: true });
+    expect(stored.content).toEqual(content);
+  });
+
   it("refuses a block the rich-text field doesn't allow", async () => {
     const result = await tool("create", {
       collection: "articles",

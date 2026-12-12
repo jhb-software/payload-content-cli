@@ -32,6 +32,9 @@ export type {
 export { editAtPath, readAtPath } from "./path.js";
 export type { PathEdit, PathEditResult } from "./path.js";
 
+// A whole rich-text value as written, shorthand included, made full Lexical.
+export { toRichText } from "./view.js";
+
 // Failures, tagged with a code the caller can branch on.
 export { LexicalError } from "./errors.js";
 export type { LexicalErrorCode } from "./errors.js";

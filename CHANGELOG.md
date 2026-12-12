@@ -3,6 +3,8 @@
 ## Unreleased
 
 - feat!: the MCP `updateRichText` requires `edits` and no longer takes the deprecated single `path`, `operation`, `value` and `text`, nor answers with a single edit's `count` and `note`. A client still on the old schema gets an error showing the `edits` shape to send instead.
+- feat: `richTextWritePlugin()` from `/plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path. `/lexical` exports `toRichText`.
+- fix: the MCP `create` and `update` convert shorthand inside Lexical blocks, keep a stored custom node's own `text` and `items`, and store a complete tree as sent.
 - fix: the MCP `create`, `update` and `updateRichText` refuse a rich-text node its editor doesn't take (unknown type, heading size, `listType`) on a draft write too, naming the node's path. Payload refused these only at publish, or never.
 - fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol` instead of dropping them, keeps `children` and `start` given to `ul`/`ol`, takes `text` on nested elements like `listitem`, and numbers list items, also after `updateRichText` inserts one, so the list publishes.
 - fix: the schema lists a field's inline blocks (`BlocksFeature({ inlineBlocks })`), so the MCP write tools no longer refuse them.

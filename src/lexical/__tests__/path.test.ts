@@ -207,6 +207,57 @@ describe("reading by path", () => {
 });
 
 describe("setting by path", () => {
+  it("keeps a custom inline node inside a node it replaces as it is", () => {
+    const mention = { type: "mention", version: 1, text: "@bob", userId: "7" };
+    const { doc } = editAtPath({ content: richText(paragraph(text("Hi"))) }, "content.0", "set", {
+      type: "paragraph",
+      children: [text("Hi "), mention],
+    });
+
+    expect(doc.content.root.children[0].children[1]).toEqual(mention);
+  });
+
+  it("keeps a custom node's own text when it is set at its own path", () => {
+    const mention = { type: "mention", version: 1, text: "@bob", userId: "7" };
+    const doc = { content: richText(paragraph(text("Hi "), text("x"))) };
+
+    const { doc: changed } = editAtPath(doc, "content.0.children.1", "set", mention);
+
+    expect(changed.content.root.children[0].children[1]).toEqual(mention);
+  });
+
+  it("keeps the children and start of a ul or ol given with children", () => {
+    const { doc, result } = editAtPath({ content: richText() }, "content.0", "insert", {
+      type: "ol",
+      start: 3,
+      children: [{ type: "listitem", text: "a" }],
+    });
+
+    expect(result.inserted).toBe("content.0 ol (1 item): a");
+    expect(doc.content.root.children[0]).toMatchObject({
+      listType: "number",
+      tag: "ol",
+      start: 3,
+      children: [{ value: 3 }],
+    });
+  });
+
+  it("numbers list items from start, giving an item that wraps a nested list the next one's number", () => {
+    const { doc } = editAtPath({ content: richText() }, "content.0", "insert", {
+      type: "list",
+      listType: "number",
+      start: 3,
+      children: [
+        { type: "listitem", text: "a" },
+        { type: "listitem", children: [{ type: "list", listType: "bullet", children: [] }] },
+        { type: "listitem", text: "b" },
+      ],
+    });
+
+    const items = doc.content.root.children[0].children as { value: number }[];
+    expect(items.map((item) => item.value)).toEqual([3, 4, 4]);
+  });
+
   it("swaps a value inside a block without touching ids or other fields", () => {
     const { doc, result } = editAtPath(
       regionDoc(),

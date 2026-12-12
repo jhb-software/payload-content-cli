@@ -253,16 +253,14 @@ describe("toFieldSchemas lexical summary", () => {
           type: "richText",
           editor: editor([
             {
+              // BlocksFeature registers block and inline blocks under one key.
               key: "blocks",
               serverFeatureProps: {
                 blocks: [
                   { slug: "callout", fields: [{ name: "text", type: "text", required: true }] },
                 ],
+                inlineBlocks: [{ slug: "mention", fields: [] }],
               },
-            },
-            {
-              key: "inlineBlocks",
-              serverFeatureProps: { blocks: [{ slug: "mention", fields: [] }] },
             },
           ]),
         },

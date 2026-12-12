@@ -25,7 +25,7 @@ import {
 import { pull } from "./pull.js";
 import { push } from "./push.js";
 import { status, printStatus } from "./status.js";
-import { setJsonOutput, emitJson } from "./output.js";
+import { setJsonOutput, emitJson, guardTerminalOutput } from "./output.js";
 import { diff, printDiff } from "./diff.js";
 import { find as findLocal, printFindResults, toLocalWhere, type FindOptions } from "./find.js";
 import { PayloadClient } from "./client.js";
@@ -53,6 +53,8 @@ import {
 } from "./cli-helpers.js";
 import { CliError } from "./errors.js";
 import { pooled } from "./pooled.js";
+
+guardTerminalOutput();
 
 const program = new Command();
 

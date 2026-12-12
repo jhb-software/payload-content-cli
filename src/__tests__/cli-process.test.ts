@@ -260,6 +260,30 @@ function runProfileAddCLI(args: string[], home: string): SpawnSyncReturns<string
   });
 }
 
+// `script` gives the CLI a terminal, as a person running it has; the util-linux
+// flags it takes here are Linux-only.
+const hasPty = process.platform === "linux" && spawnSync("script", ["--version"]).status === 0;
+
+describe.skipIf(!hasPty)("cli in a terminal", () => {
+  it("shows the clean confirmation prompt without escape codes as text", async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), "cli-pty-"));
+    try {
+      const result = spawnSync("script", ["-qec", `${TSX_BIN} ${CLI_ENTRY} clean`, "/dev/null"], {
+        cwd,
+        input: "n\n",
+        encoding: "utf-8",
+        env: { ...process.env, PAYLOAD_OUTPUT_DIR: path.join(cwd, "content") },
+      });
+      expect(result.stdout).toContain("Continue? (y/N)");
+      expect(result.stdout).toContain("Aborted.");
+      expect(result.stdout).not.toContain("\\u001b");
+      expect(result.stdout).not.toContain("\\u000d");
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("cli profile add (validation)", () => {
   let home: string;
 

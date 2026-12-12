@@ -247,4 +247,25 @@ describe("lexical CLI", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`[${field}.3.fields.body.0.children.1] "visa requirements"`);
   });
+
+  it("prints control characters in rich text as escapes instead of sending them to the terminal", async () => {
+    const doc = page();
+    doc.layout[1].richText = richText(
+      paragraph(text("Hello\u001b]52;c;cHduZWQ=\u0007 world\u001b[2J\u009b31m")),
+    );
+    await fs.writeFile(pagePath, JSON.stringify(doc));
+
+    const result = runCLI(["read", pagePath, field]);
+    expect(result.status, result.stderr).toBe(0);
+    // oxlint-disable-next-line no-control-regex
+    expect(result.stdout).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    expect(result.stdout).toContain("Hello\\u001b]52;c;cHduZWQ=\\u0007 world\\u001b[2J\\u009b31m");
+  });
+
+  it("prints control characters in an error message as escapes", () => {
+    const result = runCLI(["set", pagePath, `${field}.0.x\u001b[2J`, "red"]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).not.toContain("\u001b");
+    expect(result.stderr).toContain("x\\u001b[2J");
+  });
 });

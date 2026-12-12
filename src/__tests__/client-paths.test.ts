@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { execFile } from "node:child_process";
 import * as http from "node:http";
+import * as path from "node:path";
+import { promisify } from "node:util";
 import type { AddressInfo } from "node:net";
 import { PayloadClient } from "../client.js";
 
@@ -7,6 +10,7 @@ import { PayloadClient } from "../client.js";
 let server: http.Server;
 let client: PayloadClient;
 let requested: string[] = [];
+let baseUrl: string;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -15,8 +19,9 @@ beforeAll(async () => {
     res.end(JSON.stringify({ id: 1, doc: { id: 1 }, docs: [] }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   client = new PayloadClient({
-    payloadUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    payloadUrl: baseUrl,
     apiKey: "key",
     authCollection: "api-keys",
     outputDir: "content",
@@ -53,5 +58,25 @@ describe("ids and slugs in request paths", () => {
   it("refuses an id that can only mean a parent path", async () => {
     await expect(client.deleteDoc("posts", "..")).rejects.toThrow('".."');
     expect(requested).toEqual([]);
+  });
+
+  it("keeps a bulk update by --where to the collection it names", async () => {
+    await promisify(execFile)(
+      path.resolve("node_modules/.bin/tsx"),
+      [
+        path.resolve("src/cli.ts"),
+        "update",
+        "posts/../api-keys",
+        "--where",
+        '{"id":{"exists":true}}',
+        "--data",
+        '{"title":"x"}',
+      ],
+      { env: { ...process.env, PAYLOAD_URL: baseUrl, PAYLOAD_API_KEY: "key" } },
+    );
+
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatch(/^PATCH \/api\/posts%2F..%2Fapi-keys\?/);
+    expect(decodeURIComponent(requested[0])).toContain("where[id][exists]=true");
   });
 });

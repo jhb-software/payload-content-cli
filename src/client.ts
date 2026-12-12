@@ -699,6 +699,21 @@ export class PayloadClient {
     return result.doc;
   }
 
+  async updateDocs(
+    slug: string,
+    where: Record<string, unknown>,
+    data: Record<string, unknown>,
+    options?: Parameters<PayloadClient["updateDoc"]>[3],
+  ): Promise<unknown> {
+    const params: Record<string, string> = {};
+    this.addCommonParams(params, options);
+    this.addPublishParams(params, options);
+    if (options?.overrideLock !== undefined) params.overrideLock = String(options.overrideLock);
+    Object.assign(params, flattenToQueryParams("where", where));
+    const body = options?.draft ? { ...data, _status: "draft" } : data;
+    return this.request<unknown>(apiPath`/${slug}`, { method: "PATCH", body, params });
+  }
+
   async getVersions(
     slug: string,
     options?: {

@@ -40,8 +40,13 @@ const parameters = {
     .string()
     .describe('Collection slug, or "globals/<slug>" for a global (e.g. "globals/footer").'),
   id: z.union([z.string(), z.number()]).optional().describe("Document ID. Omit for globals."),
+  // A client on the schema from before `edits` sends one edit at the top level,
+  // which the SDK drops: the message shows it the shape to send instead.
   edits: z
-    .union([z.array(editSchema), z.string()])
+    .union([z.array(editSchema), z.string()], {
+      required_error:
+        'edits is required: a list of edits, e.g. {"edits":[{"path":"content.0","operation":"delete"}]}. path, operation, value and text go inside each edit.',
+    })
     .describe(
       "All edits to this document, saved together. Every path is as find showed it: don't adjust indexes for other edits in the list. Edits to a node and to something inside it are refused, as are two inserts at one index (send one with a list of nodes), two links at one text node (use the node holding it) and a link whose search covers another edit.",
     ),

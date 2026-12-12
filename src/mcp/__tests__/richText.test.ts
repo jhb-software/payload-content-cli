@@ -1363,12 +1363,14 @@ describe("updateRichText with several edits", () => {
     expect(await outline(id)).toEqual(["content.0 p: Changed"]);
   });
 
-  it("refuses one edit sent as a top-level path instead of in edits, saving nothing", async () => {
+  it("refuses one edit sent as a top-level path, showing the edits shape, saving nothing", async () => {
     const id = await createParagraphs("One");
 
     const answer = await batch({ collection: "posts", id, path: "content.0", operation: "delete" });
 
-    expect(answer.error).toMatch(/edits/);
+    expect(answer.error).toContain("path, operation, value and text go inside each edit");
+    // The SDK may serialize the message as JSON, escaping its quotes.
+    expect(answer.error).toMatch(/\{\\?"edits\\?":\[\{\\?"path\\?"/);
     expect(await outline(id)).toEqual(["content.0 p: One"]);
   });
 });

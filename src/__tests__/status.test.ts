@@ -46,3 +46,26 @@ describe("status scan with a missing content directory", () => {
     }
   });
 });
+
+describe("a manifest listing paths outside the content directory", () => {
+  let outputDir: string;
+
+  beforeEach(async () => {
+    outputDir = await fs.mkdtemp(path.join(os.tmpdir(), "pcc-status-"));
+  });
+
+  afterEach(async () => {
+    await fs.rm(outputDir, { recursive: true, force: true });
+  });
+
+  it("is refused instead of read", async () => {
+    await saveManifest(outputDir, {
+      payloadUrl: "http://localhost:3000",
+      documents: { "../../etc/hosts": { hash: "0", updatedAt: null } },
+    });
+
+    await expect(status(loadConfig({ outputDir }))).rejects.toThrow(
+      '".manifest.json" lists "../../etc/hosts", which is outside the content directory',
+    );
+  });
+});

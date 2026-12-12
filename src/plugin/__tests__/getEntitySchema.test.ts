@@ -67,7 +67,7 @@ describe("getEntitySchema", () => {
     expect(result.jsonSchema.required).not.toContain("body");
   });
 
-  it("leaves out fields Payload hides from every API, at any depth", async () => {
+  it("leaves out the fields Payload hides from every read, at any depth", async () => {
     const req = mockReq({
       collections: [
         {
@@ -75,6 +75,8 @@ describe("getEntitySchema", () => {
           fields: [
             { name: "name", type: "text" },
             { name: "resetSecret", type: "text", hidden: true, required: true },
+            // Payload strips only named fields; a hidden layout wrapper's fields are still returned.
+            { type: "row", hidden: true, fields: [{ name: "nickname", type: "text" }] },
             {
               name: "addresses",
               type: "array",
@@ -96,8 +98,8 @@ describe("getEntitySchema", () => {
     });
 
     expect(JSON.stringify(result)).not.toMatch(/resetSecret|geoHash/);
-    expect(result.fields.map((field) => field.name)).toEqual(["name", "addresses"]);
-    expect(result.fields[1].fields?.map((field) => field.name)).toEqual(["city"]);
+    expect(result.fields.map((field) => field.name)).toEqual(["name", "nickname", "addresses"]);
+    expect(result.fields[2].fields?.map((field) => field.name)).toEqual(["city"]);
   });
 
   it("references blocks by slug and omits jsonSchema by default", async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import * as fs from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 import { loadConfig, requireRemoteConfig } from "../config.js";
 import { PayloadClient } from "../client.js";
@@ -7,7 +8,7 @@ import { pull } from "../pull.js";
 import { push } from "../push.js";
 import { diff } from "../diff.js";
 import { status } from "../status.js";
-import { loadManifest } from "../manifest.js";
+import { contentHash, loadManifest } from "../manifest.js";
 
 const hasRemoteEnv = Boolean(process.env.PAYLOAD_URL && process.env.PAYLOAD_API_KEY);
 
@@ -63,6 +64,29 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
     beforeAll(async () => {
       await cleanup();
       await pull(config, {});
+    });
+
+    it("never deletes a file outside the content directory that a tampered manifest lists", async () => {
+      const outside = await fs.mkdtemp(path.join(os.tmpdir(), "pcc-outside-"));
+      const victim = path.join(outside, "notes.txt");
+      const content = "keep me\n";
+      await fs.writeFile(victim, content);
+      const manifestPath = path.join(CONTENT_DIR, ".manifest.json");
+      const pulled = await fs.readFile(manifestPath, "utf-8");
+      const manifest = JSON.parse(pulled);
+      manifest.documents[path.relative(CONTENT_DIR, victim)] = {
+        hash: contentHash(content),
+        updatedAt: null,
+      };
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+
+      try {
+        await expect(pull(config, {})).rejects.toThrow(/outside the content directory/);
+        expect(await fs.readFile(victim, "utf-8")).toBe(content);
+      } finally {
+        await fs.writeFile(manifestPath, pulled);
+        await fs.rm(outside, { recursive: true, force: true });
+      }
     });
 
     it("creates collection directories with documents", async () => {

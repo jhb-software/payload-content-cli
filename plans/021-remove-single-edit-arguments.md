@@ -1,7 +1,7 @@
 ---
 title: "Remove updateRichText's deprecated single-edit arguments"
 type: breaking
-status: draft
+status: done
 ---
 
 # Remove `updateRichText`'s single-edit arguments

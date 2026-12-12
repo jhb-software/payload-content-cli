@@ -308,22 +308,11 @@ program
           overrideLock: opts.overrideLock as boolean | undefined,
         });
       } else if (opts.where) {
-        // Bulk update via PATCH with where params
-        const where = parseWhere(opts.where as string);
-        const whereParams: Record<string, string> = {};
-        for (const [k, v] of Object.entries(where)) {
-          if (typeof v === "object" && v !== null) {
-            for (const [op, val] of Object.entries(v as Record<string, unknown>)) {
-              whereParams[`where[${k}][${op}]`] = String(val);
-            }
-          } else {
-            whereParams[`where[${k}][equals]`] = String(v);
-          }
-        }
-        result = await client.rawPatch(
-          `${resolvedSlug}?${new URLSearchParams(whereParams).toString()}`,
-          data,
-        );
+        result = await client.updateDocs(resolvedSlug, parseWhere(opts.where as string), data, {
+          ...common,
+          ...publish,
+          overrideLock: opts.overrideLock as boolean | undefined,
+        });
       } else {
         throw new CliError("provide a document ID or --where for bulk update.");
       }

@@ -109,6 +109,16 @@ describe("where the CLI takes its connection from", () => {
     expect(requests.map((r) => r.authorization)).toEqual(["api-keys API-Key shell-key"]);
   });
 
+  it("refuses to send the API key over plain http to a public host", async () => {
+    const result = await runCLI(["me"], {
+      PAYLOAD_URL: "http://cms.example.com",
+      PAYLOAD_API_KEY: "shell-key",
+    });
+
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("https://cms.example.com");
+  });
+
   it("uses a URL and API key that both come from .env", async () => {
     await fs.writeFile(
       path.join(cwd, ".env"),

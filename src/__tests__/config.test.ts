@@ -97,3 +97,37 @@ describe("requireRemoteConfig", () => {
     expect(key).toBe("test-key");
   });
 });
+
+describe("which hosts may get the API key over plain http", () => {
+  const remote = (payloadUrl: string) => ({
+    payloadUrl,
+    apiKey: "key",
+    authCollection: "api-keys",
+    outputDir: "content",
+  });
+
+  it.each([
+    "http://localhost:3000",
+    "http://admin.localhost",
+    "http://127.0.0.1:3939",
+    "http://[::1]:3000",
+    "http://cms:3000",
+    "http://payload.internal",
+    "http://nas.local",
+    "http://10.0.0.5",
+    "http://172.20.1.2",
+    "http://192.168.1.10:3000",
+    "https://cms.example.com",
+  ])("accepts %s", (url) => {
+    expect(() => requireRemoteConfig(remote(url))).not.toThrow();
+  });
+
+  it.each([
+    "http://cms.example.com",
+    "http://203.0.113.7",
+    "http://172.32.0.1",
+    "http://localhost.example.com",
+  ])("refuses %s", (url) => {
+    expect(() => requireRemoteConfig(remote(url))).toThrow("over plain http");
+  });
+});

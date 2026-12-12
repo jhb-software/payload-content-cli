@@ -155,6 +155,30 @@ export function resolvePayloadProfile(): string | undefined {
   return process.env.PAYLOAD_PROFILE ?? getDotenvBag().PAYLOAD_PROFILE;
 }
 
+const PRIVATE_IPV4 = [
+  /^127\./,
+  /^10\./,
+  /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[01])\./,
+  /^169\.254\./,
+];
+
+/**
+ * Whether a host is on this machine or a private network, where plain http is
+ * a deliberate choice (a dev server, a Docker Compose service, a LAN box)
+ * rather than a key sent across the internet unencrypted.
+ */
+function isLocalHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (/^[\d.]+$/.test(host)) return PRIVATE_IPV4.some((range) => range.test(host));
+  if (host.includes(":")) return host === "::1" || /^f[cd]/.test(host) || host.startsWith("fe80:");
+  return (
+    !host.includes(".") ||
+    [".local", ".internal", ".lan", ".home.arpa"].some((suffix) => host.endsWith(suffix))
+  );
+}
+
 export function requireRemoteConfig(
   config: Config,
 ): asserts config is Config & { payloadUrl: string; apiKey: string } {
@@ -167,6 +191,15 @@ export function requireRemoteConfig(
   if (missing.length > 0) {
     throw new Error(
       `Missing required env vars: ${missing.join(", ")}. Set them in the shell or .env, or select a profile with --profile.`,
+    );
+  }
+  const url = new URL(config.payloadUrl!);
+  if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
+    url.protocol = "https:";
+    throw new CliError(
+      `Refusing to send the API key over plain http to ${config.payloadUrl}. ` +
+        `Use ${url.origin}${url.pathname.replace(/\/$/, "")} instead. ` +
+        `Plain http is only accepted for localhost, private IPs and internal host names.`,
     );
   }
 }

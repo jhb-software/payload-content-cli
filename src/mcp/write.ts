@@ -35,7 +35,7 @@ const writeAnnotations = {
 
 const createParameters = {
   collection: z.string().describe("Collection slug."),
-  data: jsonObject.describe(
+  data: jsonObject().describe(
     "Field values. Read the entity schema first; leave out virtual (read-only) fields. Rich text: a list of nodes, as find shows them or as updateRichText shorthand.",
   ),
   locale: localeArg,
@@ -50,10 +50,10 @@ const createParameters = {
 const updateParameters = {
   collection: collectionArg,
   id: z.union([z.string(), z.number()]).optional().describe("The document to update."),
-  where: jsonObject
+  where: jsonObject()
     .optional()
     .describe("Instead of id: update every document this Payload query matches."),
-  data: jsonObject.describe(
+  data: jsonObject().describe(
     "Only the fields to change. An array or blocks field takes every row you keep, each with its id (an id alone keeps a row as stored, at any depth); a row without one is new. Rich text: a list of nodes, as for create.",
   ),
   locale: localeArg,

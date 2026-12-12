@@ -26,10 +26,12 @@ const parameters = {
     .describe(
       "With id or a global: the paths where this text occurs in rich text (below path, if given); matches inside a link are marked linked.",
     ),
-  where: jsonObject
+  where: jsonObject()
     .optional()
     .describe('Filter as a Payload query, e.g. {"slug":{"equals":"about"}}.'),
-  select: jsonObject.optional().describe('Only these fields, e.g. {"title":true}. Not with path.'),
+  select: jsonObject()
+    .optional()
+    .describe('Only these fields, e.g. {"title":true}. Not with path.'),
   sort: z.string().optional().describe('Field to sort by; "-" for descending, e.g. "-createdAt".'),
   limit: z.number().int().min(1).max(100).optional().describe("Documents per page, default 10."),
   page: z.number().int().min(1).optional().describe("Page, default 1."),

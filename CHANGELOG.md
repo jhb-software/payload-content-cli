@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`.
+
 ## 0.6.0-beta.7
 
 - fix: the MCP `find` reads relationships to several collections, `hasMany` relationships and `hasMany` texts and numbers inside an array addressed by `path` or named by `select`. Payload's Postgres and SQLite adapters left them out, so a stored value read as unset.

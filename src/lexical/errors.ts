@@ -21,10 +21,13 @@ export type LexicalErrorCode =
 
 export class LexicalError extends Error {
   readonly code: LexicalErrorCode;
+  /** The path of the node at fault, once the message names it. */
+  readonly path?: string;
 
-  constructor(code: LexicalErrorCode, message: string) {
+  constructor(code: LexicalErrorCode, message: string, path?: string) {
     super(message);
     this.name = "LexicalError";
     this.code = code;
+    this.path = path;
   }
 }

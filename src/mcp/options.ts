@@ -56,9 +56,22 @@ export async function pickLocale(
 
 /**
  * An object argument. Some MCP clients send nested objects as JSON strings, so
- * a string is accepted and parsed (see `toObject`).
+ * a string is accepted and parsed (see `toObject`). A factory: a schema
+ * instance used twice in one tool is listed the second time as a bare `$ref`,
+ * with no type.
  */
-export const jsonObject = z.union([z.record(z.unknown()), z.string()]);
+export const jsonObject = () => z.union([z.record(z.unknown()), z.string()]);
+
+/** Any JSON value, spelled out: `z.unknown()` is listed as `{}`, with no type. */
+export const jsonValue = () =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.record(z.unknown()),
+    z.array(z.unknown()),
+  ]);
 
 /** A JSON string argument, parsed. */
 export function parseJsonArg(value: string, name: string): unknown {

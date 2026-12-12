@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { LexicalError } from "./errors.js";
-import { buildHeading, buildHorizontalRule, buildList } from "./nodes.js";
+import { HEADING_TAGS, LIST_TAGS, buildHorizontalRule } from "./nodes.js";
 import type { LexicalNode } from "./types.js";
 import { hasChildren, isLinkNode } from "./types.js";
 import { assertValidTree } from "./validate.js";
@@ -142,6 +142,24 @@ const DEFAULTS: Record<string, unknown[]> = {
   textStyle: [""],
 };
 
+/**
+ * A value as JSON with sorted keys and without default properties, so a node
+ * read, stripped and written back compares equal to the one stored.
+ */
+export function canonicalJson(value: unknown): string {
+  const canonical = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (!isRecord(item)) return item;
+    return Object.fromEntries(
+      Object.keys(item)
+        .filter((key) => !DEFAULTS[key]?.includes(item[key]))
+        .sort()
+        .map((key) => [key, canonical(item[key])]),
+    );
+  };
+  return JSON.stringify(canonical(value));
+}
+
 /** A node as an agent reads it: no default properties, nested rich text as an outline. */
 function viewNode(node: LexicalNode, path: string): LexicalNode {
   const view: Record<string, unknown> = {};
@@ -204,40 +222,103 @@ function newId(): string {
 const ELEMENT_DEFAULTS = { direction: "ltr", format: "", indent: 0 };
 const TEXT_DEFAULTS = { detail: 0, format: 0, mode: "normal", style: "" };
 
-/** Put back the default properties a read stripped, and the ids Payload expects on new nodes. */
-export function hydrateNode(input: LexicalNode): LexicalNode {
+/**
+ * Put back the default properties a read stripped, and the ids Payload expects
+ * on new nodes. `path` names the node in errors about rich text inside it.
+ */
+export function hydrateNode(input: LexicalNode, path = ""): LexicalNode {
   const node: Record<string, unknown> = { ...input };
   if (node.type === "text") {
     Object.assign(node, { ...TEXT_DEFAULTS, ...node });
   } else if (Array.isArray(node.children)) {
     Object.assign(node, { ...ELEMENT_DEFAULTS, ...node });
     if (node.type === "paragraph") Object.assign(node, { textFormat: 0, textStyle: "", ...node });
-    node.children = (node.children as LexicalNode[]).map(hydrateNode);
+    node.children = (node.children as LexicalNode[]).map((child, i) =>
+      hydrateNode(expandText(child), joinPath(joinPath(path, "children"), i)),
+    );
   }
+  if (node.type === "list") hydrateList(node);
   if (node.type === "block" || node.type === "upload") node.format ??= "";
   if (node.type === "link" || node.type === "upload") node.id ??= newId();
   if ((node.type === "block" || node.type === "inlineBlock") && isRecord(node.fields)) {
     node.fields = { id: newId(), ...node.fields };
   }
-  if (node.fields !== undefined) node.fields = hydrateFields(node.fields);
+  if (node.fields !== undefined) node.fields = hydrateFields(node.fields, joinPath(path, "fields"));
   node.version ??=
     node.type === "block" ? 2 : node.type === "upload" || node.type === "link" ? 3 : 1;
   return node as LexicalNode;
 }
 
+/** Element nodes whose children are text, so `text` may stand in for them. */
+const TEXT_ELEMENTS = new Set(["paragraph", "heading", "quote", "listitem", "link", "autolink"]);
+
+/**
+ * A child given as `{type: "listitem", text}`, with its text as a text node.
+ * Only for elements known to hold text: a custom node's own `text` stays.
+ */
+function expandText(child: LexicalNode): LexicalNode {
+  if (!TEXT_ELEMENTS.has(child.type) || child.children !== undefined) return child;
+  if (typeof child.text !== "string") return child;
+  const { text, ...rest } = child;
+  return { ...rest, children: [{ type: "text", text }] } as LexicalNode;
+}
+
+/**
+ * What publishing checks on a list that a node as written may leave out: the
+ * HTML tag its `listType` implies, and each item's number.
+ */
+function hydrateList(node: Record<string, unknown>): void {
+  if (typeof node.listType === "string") {
+    node.tag ??= LIST_TAGS[node.listType as keyof typeof LIST_TAGS];
+  }
+  node.start ??= 1;
+  numberItems(node);
+}
+
+/**
+ * Number a list's items as Lexical does, from `start`, an item that wraps a
+ * nested list taking the number of the item after it. Only a list with an
+ * item lacking its number is renumbered, so stored numbers stay as they are.
+ */
+function numberItems(list: Record<string, unknown>): void {
+  if (!Array.isArray(list.children)) return;
+  const items = list.children as Record<string, unknown>[];
+  if (items.every((item) => item?.type !== "listitem" || Number.isFinite(item.value))) return;
+  let next = typeof list.start === "number" ? list.start : 1;
+  list.children = items.map((item) => {
+    if (item?.type !== "listitem") return item;
+    const first = Array.isArray(item.children) ? item.children[0] : undefined;
+    const numbered = { ...item, value: next };
+    if (first?.type !== "list") next++;
+    return numbered;
+  });
+}
+
+/** Number the items of every list in these nodes that has an item without its number. */
+export function numberListItems(nodes: unknown[]): void {
+  for (const node of nodes) {
+    if (!isRecord(node)) continue;
+    if (node.type === "list") numberItems(node);
+    if (Array.isArray(node.children)) numberListItems(node.children);
+  }
+}
+
 const ROOT_DEFAULTS = { type: "root", direction: "ltr", format: "", indent: 0, version: 1 };
 
-/** Rich text inside fields may be given as `{root: {children}}`, its nodes as read or as shorthand. */
-export function hydrateFields(value: unknown): unknown {
+/**
+ * Rich text inside fields may be given as `{root: {children}}`, its nodes as
+ * read or as shorthand. `path` is where the fields are, for errors.
+ */
+export function hydrateFields(value: unknown, path = ""): unknown {
   if (isRichText(value)) {
-    return {
-      ...value,
-      root: { ...ROOT_DEFAULTS, ...value.root, children: value.root.children.map(toNode) },
-    };
+    const children = value.root.children.map((child, i) => toNodeAt(child, joinPath(path, i)));
+    return { ...value, root: { ...ROOT_DEFAULTS, ...value.root, children } };
   }
-  if (Array.isArray(value)) return value.map(hydrateFields);
+  if (Array.isArray(value)) return value.map((item, i) => hydrateFields(item, joinPath(path, i)));
   if (isRecord(value)) {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, hydrateFields(v)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, hydrateFields(v, joinPath(path, k))]),
+    );
   }
   return value;
 }
@@ -263,10 +344,26 @@ export function toRichText(value: unknown, path: string): unknown {
   const root = isRichText(value) ? value.root : {};
   const richText = {
     ...(isRichText(value) ? value : {}),
-    root: { ...ROOT_DEFAULTS, ...root, children: children.map(toNode) },
+    root: {
+      ...ROOT_DEFAULTS,
+      ...root,
+      children: children.map((child, i) => toNodeAt(child, joinPath(path, i))),
+    },
   };
   assertValidTree(richText.root.children);
   return richText;
+}
+
+/** `toNode`, naming the node's path when it refuses one, unless a node inside it already did. */
+export function toNodeAt(input: unknown, path: string): LexicalNode {
+  try {
+    return toNode(input, path);
+  } catch (err) {
+    if (err instanceof LexicalError && err.path === undefined) {
+      throw new LexicalError(err.code, `${path}: ${err.message}`, path);
+    }
+    throw err;
+  }
 }
 
 /** An outline as a read shows it: lines `<path>.0 …`, `<path>.1 …`, in order. */
@@ -358,15 +455,15 @@ export function freshenBlockIds(value: unknown, taken: Set<string>): void {
 
 // ── Shorthand ───────────────────────────────────────────────────────
 
-const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
-
 /**
  * Turn what an agent passes as a node into a Lexical node. Accepts a JSON
  * string or an object; besides full nodes, it takes shorthand: `{type: "p",
  * text}`, `{type: "h2", text}`, `{type: "ul" | "ol", items}`, `{type: "hr"}`,
- * `{type: "upload", value}`, and `text` in place of `children` on any element.
+ * `{type: "upload", value}`, and `text` in place of `children` on elements
+ * that hold text (paragraphs, headings, quotes, list items, links), at any
+ * depth. `path` names the node in errors about rich text inside it.
  */
-export function toNode(input: unknown): LexicalNode {
+export function toNode(input: unknown, path = ""): LexicalNode {
   let value = input;
   if (typeof value === "string") {
     try {
@@ -382,27 +479,37 @@ export function toNode(input: unknown): LexicalNode {
     );
   }
   const { type, text, items, ...rest } = value;
+  if (items !== undefined && type !== "ul" && type !== "ol") {
+    throw new LexicalError(
+      "INVALID_NODE",
+      `"items" is shorthand for "ul" and "ol" only; a "${type}" node takes "children". Use {"type":"ul","items":[…]} or {"type":"ol","items":[…]}, or give the list its listitem nodes as children.`,
+    );
+  }
 
-  if (HEADINGS.includes(type)) return { ...buildHeading(String(text ?? ""), type), ...rest };
+  if (HEADING_TAGS.includes(type)) {
+    const heading = { ...rest, type: "heading", tag: type, text: text ?? "" };
+    if (rest.children !== undefined) delete (heading as Partial<typeof heading>).text;
+    return hydrateNode(expandText(heading as LexicalNode), path);
+  }
   if (type === "ul" || type === "ol") {
-    const list = Array.isArray(items) ? items.map(String) : [];
-    return buildList(list, type === "ul" ? "bullet" : "number");
+    const children =
+      rest.children ??
+      (Array.isArray(items) ? items.map((item) => ({ type: "listitem", text: String(item) })) : []);
+    const listType = type === "ul" ? "bullet" : "number";
+    return hydrateNode({ ...rest, type: "list", listType, children } as LexicalNode, path);
   }
   if (type === "hr") return buildHorizontalRule();
   if (type === "upload") {
     if (rest.value === undefined) {
       throw new LexicalError("INVALID_NODE", 'An upload node needs a "value": the media id.');
     }
-    return hydrateNode({ type, relationTo: "media", fields: null, ...rest });
+    return hydrateNode({ type, relationTo: "media", fields: null, ...rest }, path);
   }
   if (type === "block" && !(isRecord(rest.fields) && typeof rest.fields.blockType === "string")) {
     throw new LexicalError("INVALID_NODE", 'A block node needs "fields" with a "blockType".');
   }
 
-  const node: Record<string, unknown> = { type: type === "p" ? "paragraph" : type, ...rest };
-  if (type === "text") node.text = text;
-  else if (typeof text === "string" && node.children === undefined) {
-    node.children = [{ type: "text", text }];
-  }
-  return hydrateNode(node as LexicalNode);
+  const node = { ...rest, type: type === "p" ? "paragraph" : type, text } as LexicalNode;
+  if (text === undefined) delete node.text;
+  return hydrateNode(type === "text" ? node : expandText(node), path);
 }

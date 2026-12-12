@@ -3,11 +3,17 @@ import { z } from "zod/v3";
 import { orderEdits } from "../lexical/batch.js";
 import { editAtPath, LexicalError, linkRichText } from "../lexical/index.js";
 import { getBlockSchema, getEntitySchema, type FieldSchema } from "../plugin/index.js";
-import { parseJsonArg, pickLocale, toObject, type McpContentToolsOptions } from "./options.js";
+import {
+  jsonValue,
+  parseJsonArg,
+  pickLocale,
+  toObject,
+  type McpContentToolsOptions,
+} from "./options.js";
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { explainMissingPath } from "./missingPath.js";
 import { findAddedProblem, isBlockNode, isRecord } from "./richTextChecks.js";
-import { errorMessage, hasDrafts, openTarget } from "./target.js";
+import { errorMessage, hasDrafts, openTarget, type WriteContext } from "./target.js";
 
 const editSchema = z.object({
   path: z
@@ -21,11 +27,10 @@ const editSchema = z.object({
     .describe(
       "set: replace the value at path; to change words, set a text node's text (content.3.children.0.text). insert: add a node before the index path ends in (the node count appends), e.g. a text node into a paragraph's children. delete: remove the node. link: wrap the first unlinked match of text in a link to value.",
     ),
-  value: z
-    .unknown()
+  value: jsonValue()
     .optional()
     .describe(
-      'For set and insert: a node as find shows it (insert also takes a list of nodes), or shorthand: {"type":"p","text":"…"}, {"type":"h2","text":"…"}, {"type":"ul","items":["…"]}, {"type":"text","text":"…"}, {"type":"block","fields":{"blockType":"…"}}, {"type":"upload","value":"<id>"} (relationTo defaults to media). A link to a URL, in a paragraph\'s children: {"type":"link","fields":{"linkType":"custom","url":"…"},"children":[{"type":"text","text":"…"}]}. Text is stored as given: the [ ], ** and * in outlines only mark links and formatting. For link: {"relationTo":"pages","value":"<id>"}, optionally "newTab":true. For a value inside a node, the new value.',
+      'For set and insert: a node as find shows it (insert also takes a list of nodes), or shorthand: {"type":"p","text":"…"}, {"type":"h2","text":"…"}, {"type":"ul","items":["…"]}, {"type":"listitem","text":"…"}, {"type":"text","text":"…"}, {"type":"block","fields":{"blockType":"…"}}, {"type":"upload","value":"<id>"} (relationTo defaults to media). A link to a URL, in a paragraph\'s children: {"type":"link","fields":{"linkType":"custom","url":"…"},"children":[{"type":"text","text":"…"}]}. Text is stored as given: the [ ], ** and * in outlines only mark links and formatting. For link: {"relationTo":"pages","value":"<id>"}, optionally "newTab":true. For a value inside a node, the new value.',
     ),
   text: z.string().optional().describe("For link: the text to wrap, as it appears."),
 });
@@ -48,7 +53,7 @@ const parameters = {
     .enum(["set", "insert", "delete", "link"])
     .optional()
     .describe("Deprecated: one edit's operation. Use edits."),
-  value: z.unknown().optional().describe("Deprecated: one edit's value. Use edits."),
+  value: jsonValue().optional().describe("Deprecated: one edit's value. Use edits."),
   text: z.string().optional().describe("Deprecated: one edit's text. Use edits."),
   locale: z.string().optional().describe("Default: the default locale."),
   draft: z
@@ -263,6 +268,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
     },
     parameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const { edits, single } = toEdits(args as Record<string, unknown>);
         const parsed = argsSchema.parse(args);
@@ -389,6 +395,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
           overrideAccess: false,
           req,
         } as const;
+        written = { req, locale, publish: guardDraft };
         if (target.kind === "global") {
           await req.payload.updateGlobal({ slug: target.slug, select: {}, ...write });
         } else {
@@ -397,7 +404,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
         if (single) return jsonResult(singleResult);
         return jsonResult({ results, ...(shifted ? { shifted: true } : {}) });
       } catch (err) {
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };

@@ -5,10 +5,10 @@ import {
   blockIds,
   freshenBlockIds,
   hydrateFields,
-  hydrateNode,
   isRichText,
   joinPath,
   looksLikeNode,
+  numberListItems,
   outlineLine,
   restoreOutlines,
   toNode,
@@ -262,15 +262,16 @@ export function editAtPath<T extends object>(
     const restored = restoreOutlines(parsed, target.value, path);
     if (target.inNodeList) {
       refuseLossyShorthand(parsed, target.value, path);
-      const node = toNode(restored);
+      const node = toNode(restored, path);
       const replaced = blockIds(target.value);
       const taken = new Set([...blockIds(copy)].filter((id) => !replaced.has(id)));
       freshenBlockIds(node, taken);
       parent[target.key!] = node;
+      numberListItems(target.richText!.root.children);
       assertValidTree(target.richText!.root.children);
       return { result: { set: outlineLine(node, path) }, doc: copy };
     }
-    parent[target.key!] = hydrateFields(restored);
+    parent[target.key!] = hydrateFields(restored, path);
     assertValidTree(target.richText!.root.children);
     return { result: { set: path }, doc: copy };
   }
@@ -282,11 +283,12 @@ export function editAtPath<T extends object>(
     const parsed = parseIfObject(value, {});
     const many = Array.isArray(parsed) && parsed.length > 0 && parsed.every(isObject);
     const added = (many ? parsed : [parsed]).map((item) => {
-      const node = hydrateNode(toNode(restoreOutlines(item, undefined, path)));
+      const node = toNode(restoreOutlines(item, undefined, path), path);
       freshenBlockIds(node, blockIds(copy));
       return node;
     });
     nodes.splice(index, 0, ...added);
+    numberListItems(target.richText!.root.children);
     assertValidTree(target.richText!.root.children);
     const parentPath = path.slice(0, path.lastIndexOf("."));
     const lines = added.map((node, i) => outlineLine(node, joinPath(parentPath, index + i)));

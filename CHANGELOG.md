@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- fix: the MCP `create`, `update` and `updateRichText` refuse a rich-text node its editor doesn't take (unknown type, heading size, `listType`) on a draft write too, naming the node's path. Payload refused these only at publish, or never.
+- fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol` instead of dropping them, keeps `children` and `start` given to `ul`/`ol`, takes `text` on nested elements like `listitem`, and numbers list items, also after `updateRichText` inserts one, so the list publishes.
+- fix: the schema lists a field's inline blocks (`BlocksFeature({ inlineBlocks })`), so the MCP write tools no longer refuse them.
+- fix: the MCP write tools name a refused validation by field path and locale (`Not published in de: title is required`) instead of Payload's mix of admin labels and paths.
+- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`.
+
 ## 0.6.0-beta.7
 
 - fix: the MCP `find` reads relationships to several collections, `hasMany` relationships and `hasMany` texts and numbers inside an array addressed by `path` or named by `select`. Payload's Postgres and SQLite adapters left them out, so a stored value read as unset.

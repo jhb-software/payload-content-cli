@@ -15,7 +15,14 @@ import { findAddedProblem } from "./richTextChecks.js";
 import { selectFields } from "./dataFields.js";
 import { relationshipRefusal } from "./relationships.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
-import { errorMessage, hasDrafts, openTarget, type EntityConfig, type Target } from "./target.js";
+import {
+  errorMessage,
+  hasDrafts,
+  openTarget,
+  type WriteContext,
+  type EntityConfig,
+  type Target,
+} from "./target.js";
 
 const collectionArg = z
   .string()
@@ -35,7 +42,7 @@ const writeAnnotations = {
 
 const createParameters = {
   collection: z.string().describe("Collection slug."),
-  data: jsonObject.describe(
+  data: jsonObject().describe(
     "Field values. Read the entity schema first; leave out virtual (read-only) fields. Rich text: a list of nodes, as find shows them or as updateRichText shorthand.",
   ),
   locale: localeArg,
@@ -50,10 +57,10 @@ const createParameters = {
 const updateParameters = {
   collection: collectionArg,
   id: z.union([z.string(), z.number()]).optional().describe("The document to update."),
-  where: jsonObject
+  where: jsonObject()
     .optional()
     .describe("Instead of id: update every document this Payload query matches."),
-  data: jsonObject.describe(
+  data: jsonObject().describe(
     "Only the fields to change. An array or blocks field takes every row you keep, each with its id (an id alone keeps a row as stored, at any depth); a row without one is new. Rich text: a list of nodes, as for create.",
   ),
   locale: localeArg,
@@ -207,6 +214,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
     annotations: { title: "Create content", ...writeAnnotations },
     parameters: createParameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const parsed = createSchema.parse(args);
         const { target, config } = await openTarget(req, options, parsed.collection);
@@ -227,6 +235,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
         // `draft: false` alone never publishes; `_status` has to say so.
         if (drafts) data._status = draft ? "draft" : "published";
 
+        written = { req, locale, publish: drafts && !draft };
         const doc = await req.payload.create({
           collection: target.slug,
           data,
@@ -239,7 +248,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
         });
         return jsonResult(drafts ? { id: doc.id, status: data._status } : { id: doc.id });
       } catch (err) {
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };
@@ -277,6 +286,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
     annotations: { title: "Update content", ...writeAnnotations },
     parameters: updateParameters,
     handler: async (args, req) => {
+      let written: WriteContext | undefined;
       try {
         const parsed = updateSchema.parse(args);
         const { collection, id } = parsed;
@@ -330,6 +340,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           req,
         };
 
+        written = { req, locale, publish: drafts && !draft };
         if (target.kind === "global") {
           await req.payload.updateGlobal({ slug: target.slug, ...write });
           return jsonResult(status);
@@ -371,7 +382,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
             `${err.message} To replace the rows and drop those translations on purpose, pass replaceRows: true.`,
           );
         }
-        return errorResult(errorMessage(err));
+        return errorResult(errorMessage(err, written));
       }
     },
   };

@@ -34,6 +34,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 
 ### CLI and `./lexical`
 
+- fix: `pull`, `push`, `status` and `diff` refuse a `.manifest.json` that lists a path outside the content directory, instead of reading or deleting files there.
 - feat: outlines (CLI `lexical read`, `readAtPath`, MCP `find`) show link text in brackets and bold and italic text as `**…**` and `*…*`, up to 120 characters of a node's text.
 - feat: `insert` takes a list of nodes, inserting them in order at one index.
 - feat: `lexical search`/`link` accept a path to a node or text node inside rich text and stay within it. `link` keeps the formatting of the text it links and answers with the node's outline line.

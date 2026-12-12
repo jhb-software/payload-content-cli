@@ -17,9 +17,14 @@ export function assertSafePathSegment(value: string, label: string): void {
   }
 }
 
-export function assertInsideDirectory(baseDir: string, targetPath: string): void {
+/** Whether `targetPath` lies strictly inside `baseDir`. */
+export function isInsideDirectory(baseDir: string, targetPath: string): boolean {
   const relative = path.relative(baseDir, targetPath);
-  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+export function assertInsideDirectory(baseDir: string, targetPath: string): void {
+  if (!isInsideDirectory(baseDir, targetPath)) {
     throw new Error(`Refusing to write outside ${baseDir}: ${targetPath}`);
   }
 }

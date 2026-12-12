@@ -14,7 +14,11 @@ export interface McpContentToolsOptions {
     req: PayloadRequest,
     target: LocaleTarget,
   ) => string | undefined | Promise<string | undefined>;
-  /** Refuse an id before it is looked up, by returning the message to show the agent. */
+  /**
+   * Refuse an id before it is looked up, by returning the message to show the agent.
+   * Runs only when a tool is given an id, not on `create` or a `find`/`update` by
+   * `where`, so restrict documents with the collection's `access`, not here.
+   */
   checkId?: (
     req: PayloadRequest,
     target: { collection: string; id: string | number },

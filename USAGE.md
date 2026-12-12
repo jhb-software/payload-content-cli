@@ -75,7 +75,7 @@ const { fields, jsonSchema } = await getEntitySchema({
 });
 ```
 
-- **Consistent and access-aware.** `listReadableEntities` and `getEntitySchema` evaluate the entity's `access.read` against `req` with the same lenient rule the endpoint uses (a `read` returning a `Where` clause still counts as readable), so everything `listReadableEntities` returns is resolvable by `getEntitySchema`. `getEntitySchema` **throws** on denied access; `listReadableEntities` simply omits what you can't read. `getBlockSchema` has no read check — blocks are config fragments, not access-controlled entities. Any block the config can reach resolves, whether it's defined on `config.blocks`, inline on a field, or in a lexical `BlocksFeature`; defining blocks globally on `config.blocks` is still the better default (Payload v4 drops inline blocks, and shared definitions are more performant).
+- **Consistent and access-aware.** `listReadableEntities` and `getEntitySchema` evaluate the entity's `access.read` against `req` with the same lenient rule the endpoint uses (a `read` returning a `Where` clause still counts as readable), so everything `listReadableEntities` returns is resolvable by `getEntitySchema`. `getEntitySchema` **throws** on denied access; `listReadableEntities` simply omits what you can't read. `getBlockSchema` has no read check — blocks are config fragments, not access-controlled entities. Field-level `access` isn't evaluated: a field the user may not read or update is still listed, while Payload leaves it out of reads and ignores it on writes. Fields with `hidden: true` are left out, since Payload never returns them. Any block the config can reach resolves, whether it's defined on `config.blocks`, inline on a field, or in a lexical `BlocksFeature`; defining blocks globally on `config.blocks` is still the better default (Payload v4 drops inline blocks, and shared definitions are more performant).
 - **Explicit type.** Collections and globals live in separate namespaces and a slug may exist in both, so `getEntitySchema` takes a `type` rather than guessing.
 - **Bare slugs, no policy baked in.** `listReadableEntities` returns plain slugs filtered by access alone — apply your own addressing convention (e.g. a `globals/<slug>` prefix) or "internal collection" exclusions in your own handler.
 
@@ -262,6 +262,8 @@ createMcpContentTools({
     isSlug(id) ? "Pass the document id, not its slug." : undefined,
 });
 ```
+
+`checkId` runs only when a tool is given an id. `create` and a `find` or `update` by `where` don't call it, so use it to steer an agent, not to keep documents from it: restrict documents with the collection's `access`, which every tool applies.
 
 An unknown collection, global or locale is answered with the ones the agent may use. To drop or replace one tool, filter the list by `name`. Tool names are stable, since `@payloadcms/plugin-mcp` keys its per-key access flags on them. Tools carry MCP `annotations` (`readOnlyHint`, `title`), so clients can run the read tools without asking for confirmation. `@payloadcms/plugin-mcp` forwards them from v4 on. On 3.x, patch it (`pnpm patch @payloadcms/plugin-mcp`) to pass them on in the custom-tool registration in `dist/mcp/getMcpHandler.js`:
 

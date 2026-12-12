@@ -162,6 +162,10 @@ function project(
   for (const field of fields) {
     // UI fields are admin-only React widgets — no data, irrelevant to agents.
     if (field.type === "ui") continue;
+    // Payload leaves a named `hidden: true` field out of every read, so listing
+    // it would only expose its name. It still returns a hidden layout wrapper's
+    // fields and a custom `id`, so those stay.
+    if (field.hidden === true && field.name && field.name !== "id") continue;
 
     // Tabs field: hoist unnamed tab fields, keep named tabs as nested
     if (field.type === "tabs" && Array.isArray(field.tabs)) {

@@ -67,6 +67,41 @@ describe("getEntitySchema", () => {
     expect(result.jsonSchema.required).not.toContain("body");
   });
 
+  it("leaves out the fields Payload hides from every read, at any depth", async () => {
+    const req = mockReq({
+      collections: [
+        {
+          slug: "users",
+          fields: [
+            { name: "name", type: "text" },
+            { name: "resetSecret", type: "text", hidden: true, required: true },
+            // Payload strips only named fields; a hidden layout wrapper's fields are still returned.
+            { type: "row", hidden: true, fields: [{ name: "nickname", type: "text" }] },
+            {
+              name: "addresses",
+              type: "array",
+              fields: [
+                { name: "city", type: "text" },
+                { name: "geoHash", type: "text", hidden: true },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = await getEntitySchema({
+      req,
+      type: "collection",
+      slug: "users",
+      blocks: "inline",
+    });
+
+    expect(JSON.stringify(result)).not.toMatch(/resetSecret|geoHash/);
+    expect(result.fields.map((field) => field.name)).toEqual(["name", "nickname", "addresses"]);
+    expect(result.fields[2].fields?.map((field) => field.name)).toEqual(["city"]);
+  });
+
   it("references blocks by slug and omits jsonSchema by default", async () => {
     // Progressive disclosure: the entity schema names the blocks it accepts,
     // and the caller unfolds the ones it cares about via getBlockSchema. The

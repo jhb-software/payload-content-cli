@@ -79,6 +79,12 @@ beforeAll(async () => {
         access: { read: onlyPublic, create: () => true, update: () => false },
         fields: [...fields, { name: "public", type: "checkbox" }],
       },
+      // Everyone reads every ticket; writes reach only public ones.
+      {
+        slug: "tickets",
+        access: { read: () => true, create: () => true, update: onlyPublic },
+        fields: [...fields, { name: "public", type: "checkbox" }],
+      },
       // Sorted so the bulk test controls which document comes last.
       {
         slug: "rooms",
@@ -428,7 +434,10 @@ describe("access", () => {
   });
 
   /** A document holding one row, titled in English and German. */
-  async function translated(collection: "drops" | "memos" | "notices", isPublic?: boolean) {
+  async function translated(
+    collection: "drops" | "memos" | "notices" | "tickets",
+    isPublic?: boolean,
+  ) {
     const created = await payload.create({
       collection,
       locale: "en",
@@ -444,7 +453,10 @@ describe("access", () => {
     return { id: created.id, rowId: row.id };
   }
 
-  async function storedRows(collection: "drops" | "memos", id: number | string) {
+  async function storedRows(
+    collection: "drops" | "memos" | "notices" | "tickets",
+    id: number | string,
+  ) {
     const doc = await payload.findByID({ collection, id, locale: "de" });
     return (doc as unknown as { extras: Row[] }).extras.map((row) => [row.id, row.item?.title]);
   }
@@ -552,6 +564,35 @@ describe("access", () => {
       anonymousWrite("PATCH", "/api/notices", `?where[extras.item.title][equals]=${title}`);
 
     expect(await answerTo("Original")).toEqual(await answerTo("Nothing"));
+  });
+
+  it("gives a caller who may read but not update Payload's refusal, not the stored row ids", async () => {
+    const { id, rowId } = await translated("notices", true);
+
+    for (const [path, query] of [
+      [`/api/notices/${id}`, ""],
+      ["/api/notices", `?where[id][equals]=${id}`],
+    ]) {
+      const answer = await anonymousWrite("PATCH", path, query);
+      expect(answer.status).toBe(403);
+      expect(answer.body).not.toContain(rowId);
+    }
+    expect(await storedRows("notices", id)).toEqual([[rowId, "Original DE"]]);
+  });
+
+  it("checks a bulk write only against the documents the caller may update", async () => {
+    const open = await payload.create({ collection: "tickets", data: { public: true } as never });
+    const closed = await translated("tickets", false);
+
+    const answer = await anonymousWrite(
+      "PATCH",
+      "/api/tickets",
+      `?where[id][in]=${open.id},${closed.id}`,
+    );
+
+    expect(answer.status).toBe(200);
+    expect(answer.body).not.toContain(closed.rowId);
+    expect(await storedRows("tickets", closed.id)).toEqual([[closed.rowId, "Original DE"]]);
   });
 
   it("still refuses a REST write that would drop rows the caller may read", async () => {

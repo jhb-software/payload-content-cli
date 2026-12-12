@@ -90,6 +90,28 @@ const shouldCheck = (fields: Field[], data: unknown, req: PayloadRequest): data 
 const callerOverridesAccess = (args: unknown): boolean =>
   (args as { overrideAccess?: boolean }).overrideAccess === true;
 
+type UpdateAccess = (args: {
+  id?: number | string;
+  data?: unknown;
+  req: PayloadRequest;
+}) => boolean | Where | Promise<boolean | Where>;
+
+/**
+ * What the write's caller may update, resolved as Payload's update operation
+ * resolves it right after this hook: `true`, a `Where` narrowing the documents,
+ * or `false`, which Payload answers with a 403. Without an access function,
+ * Payload lets in any logged-in user.
+ */
+async function callerMayUpdate(
+  access: UpdateAccess | undefined,
+  args: unknown,
+): Promise<boolean | Where> {
+  if (callerOverridesAccess(args)) return true;
+  const { id, data, req } = args as { id?: number | string; data?: unknown; req: PayloadRequest };
+  if (!access) return Boolean(req.user);
+  return (await access({ id, data, req })) || false;
+}
+
 function check(
   fields: Field[],
   data: Data,
@@ -115,10 +137,14 @@ function check(
 // a refusal names row ids, and must not for a document the caller can't read.
 // A denied read fails the write, so it can't replace rows unchecked. What the
 // caller's read returns without an error can still hide rows: see USAGE.md.
+// A caller Payload won't let update gets its refusal, without the guard reading
+// first; a bulk write reads only the documents the caller may update.
 const collectionHook: CollectionBeforeOperationHook = async ({ args, operation, collection }) => {
   if (operation !== "update") return args;
   const { req, data } = args as { req: PayloadRequest; data?: unknown };
   if (!shouldCheck(collection.fields, data, req)) return args;
+  const mayUpdate = await callerMayUpdate(collection.access?.update as UpdateAccess, args);
+  if (!mayUpdate) return args;
 
   const read = {
     collection: collection.slug,
@@ -140,7 +166,13 @@ const collectionHook: CollectionBeforeOperationHook = async ({ args, operation, 
   } else if (where !== undefined) {
     // Every matching document, reading only the fields the write touches.
     const select = Object.fromEntries(Object.keys(data).map((key) => [key, true as const]));
-    const { docs } = await req.payload.find({ ...read, where, select, pagination: false });
+    const updatable = mayUpdate === true ? where : { and: [where, mayUpdate] };
+    const { docs } = await req.payload.find({
+      ...read,
+      where: updatable,
+      select,
+      pagination: false,
+    });
     for (const doc of docs) check(collection.fields, data, doc, req, collection.slug, doc.id);
   }
   return args;
@@ -150,6 +182,7 @@ const globalHook: GlobalBeforeOperationHook = async ({ args, operation, global }
   if (operation !== "update") return args;
   const { req, data } = args as { req: PayloadRequest; data?: unknown };
   if (!shouldCheck(global.fields, data, req)) return args;
+  if (!(await callerMayUpdate(global.access?.update as UpdateAccess, args))) return args;
 
   const existing = await req.payload.findGlobal({
     slug: global.slug,

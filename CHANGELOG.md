@@ -29,6 +29,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 - feat: `preserveSharedRowsPlugin()` in `./plugin` refuses updates that would silently drop other locales' translations of array and blocks rows, also in nested blocks and globals. It hooks only collections and globals with such a field, runs after the app's other plugins, and respects the caller's read access.
 - feat: `richTextWritePlugin()` in `./plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path.
 - feat: the schema carries `FieldSchema.requiredWhen` and `FieldSchema.sharedRows`.
+- fix: `preserveSharedRowsPlugin` leaves a write the caller may not update to Payload's 403 instead of reading the stored documents first, and a bulk update reads only the documents the caller may update.
 
 ### CLI and `./lexical`
 

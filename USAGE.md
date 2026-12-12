@@ -189,15 +189,15 @@ mcpPlugin({
 
 Every tool runs with the request's user and Payload's access control. Collections are addressed by slug, globals as `"globals/<slug>"`.
 
-| Tool              | What it does                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| `listEntities`    | The readable collections and globals, and the locales.                                |
-| `getEntitySchema` | One entity's fields as a compact tree, one line per field, or only the part at `path`. Blocks are listed by slug. |
-| `getBlockSchema`  | The fields of blocks by slug, in the same tree format.                                |
+| Tool              | What it does                                                                                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `listEntities`    | The readable collections and globals, and the locales.                                                                                         |
+| `getEntitySchema` | One entity's fields as a compact tree, one line per field, or only the part at `path`. Blocks are listed by slug.                              |
+| `getBlockSchema`  | The fields of blocks by slug, in the same tree format.                                                                                         |
 | `find`            | One document by id, a page of a collection filtered by `where`, or a global; rich text as outlines, one value by `path`, or matches of `text`. |
-| `create`          | A document in a collection, as a draft by default. Answers with its id.               |
-| `update`          | Some fields of a document by id, of every document a `where` matches, or of a global. |
-| `updateRichText`  | Edit rich text in place by path, or link text to a document (below).                  |
+| `create`          | A document in a collection, as a draft by default. Answers with its id.                                                                        |
+| `update`          | Some fields of a document by id, of every document a `where` matches, or of a global.                                                          |
+| `updateRichText`  | Edit rich text in place by path, or link text to a document (below).                                                                           |
 
 The schema tools answer in a tree rather than JSON, which costs an agent about half the tokens; the legend rides in the tool description, so it is paid once per session:
 
@@ -234,7 +234,12 @@ To keep answers lean, `create`, `update` and `updateRichText` write with `select
   "id": "123",
   "edits": [
     { "path": "content.1.children.0.text", "operation": "set", "value": "New wording." },
-    { "path": "content.3", "operation": "link", "text": "Serengeti", "value": { "relationTo": "pages", "value": "456" } },
+    {
+      "path": "content.3",
+      "operation": "link",
+      "text": "Serengeti",
+      "value": { "relationTo": "pages", "value": "456" }
+    },
     { "path": "content.4", "operation": "delete" },
     { "path": "content.6", "operation": "insert", "value": { "type": "p", "text": "Book early." } }
   ]
@@ -277,7 +282,12 @@ An unknown collection, global or locale is answered with the ones the agent may 
 Your own tools can answer and address entities the same way. `/mcp` exports `jsonResult`, `textResult` and `errorResult(message, details?)` (the `{ error }` shape the content tools use, plus `details` when given), `parseTarget(collection)`, which turns `"globals/<slug>"` into `{ kind: "global", slug }`, and `openTarget(req, options, collection, id?)`, which also answers an unknown slug with the valid ones and runs `checkId`:
 
 ```ts
-import { errorResult, jsonResult, openTarget, type McpTool } from "@jhb.software/payload-content-cli/mcp";
+import {
+  errorResult,
+  jsonResult,
+  openTarget,
+  type McpTool,
+} from "@jhb.software/payload-content-cli/mcp";
 import { z } from "zod/v3";
 
 const healthTool: McpTool = {
@@ -367,7 +377,7 @@ PAYLOAD_AUTH_COLLECTION=api-keys  # default
 PAYLOAD_OUTPUT_DIR=content        # default: directory for pulled content
 ```
 
-`PAYLOAD_URL` must use `https://`, except for localhost, private IPs (`10.x`, `172.16–31.x`, `192.168.x`) and internal host names (no dot, or ending in `.local`, `.internal`, `.lan`), so the API key isn't sent unencrypted across the internet.
+`PAYLOAD_URL` must use `https://`, except for localhost, private IPs (`10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `169.254.x`, IPv6 `fc`/`fd`/`fe80`) and internal host names (no dot, `*.localhost`, or ending in `.local`, `.internal`, `.lan`, `.home.arpa`), so the API key isn't sent unencrypted across the internet.
 
 Or point `.env` at a saved profile instead of the URL and key: `PAYLOAD_PROFILE=my-profile`. A selected profile replaces the whole `.env` connection, so don't set both.
 

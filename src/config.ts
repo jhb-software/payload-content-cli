@@ -161,6 +161,7 @@ const PRIVATE_IPV4 = [
   /^192\.168\./,
   /^172\.(1[6-9]|2\d|3[01])\./,
   /^169\.254\./,
+  /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, // CGNAT 100.64/10, e.g. Tailscale
 ];
 
 /**
@@ -169,7 +170,10 @@ const PRIVATE_IPV4 = [
  * rather than a key sent across the internet unencrypted.
  */
 function isLocalHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (/^[\d.]+$/.test(host)) return PRIVATE_IPV4.some((range) => range.test(host));
   if (host.includes(":")) return host === "::1" || /^f[cd]/.test(host) || host.startsWith("fe80:");
@@ -195,10 +199,12 @@ export function requireRemoteConfig(
   }
   const url = new URL(config.payloadUrl!);
   if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
-    url.protocol = "https:";
+    url.username = "";
+    url.password = "";
+    const target = `${url.host}${url.pathname.replace(/\/$/, "")}`;
     throw new CliError(
-      `Refusing to send the API key over plain http to ${config.payloadUrl}. ` +
-        `Use ${url.origin}${url.pathname.replace(/\/$/, "")} instead. ` +
+      `Refusing to send the API key over plain http to http://${target}. ` +
+        `Use https://${target} instead. ` +
         `Plain http is only accepted for localhost, private IPs and internal host names.`,
     );
   }

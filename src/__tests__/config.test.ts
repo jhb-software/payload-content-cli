@@ -117,6 +117,8 @@ describe("which hosts may get the API key over plain http", () => {
     "http://10.0.0.5",
     "http://172.20.1.2",
     "http://192.168.1.10:3000",
+    "http://100.101.1.2:3000",
+    "http://nas.local.",
     "https://cms.example.com",
   ])("accepts %s", (url) => {
     expect(() => requireRemoteConfig(remote(url))).not.toThrow();
@@ -129,5 +131,11 @@ describe("which hosts may get the API key over plain http", () => {
     "http://localhost.example.com",
   ])("refuses %s", (url) => {
     expect(() => requireRemoteConfig(remote(url))).toThrow("over plain http");
+  });
+
+  it("doesn't repeat a password from the URL in the refusal", () => {
+    expect(() => requireRemoteConfig(remote("http://admin:s3cret@cms.example.com"))).toThrow(
+      /^(?!.*s3cret).*over plain http to http:\/\/cms\.example\.com/s,
+    );
   });
 });

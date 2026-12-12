@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- fix: `preserveSharedRowsPlugin` leaves a write the caller may not update to Payload's 403 instead of reading the stored documents first, and a bulk update reads only the documents the caller may update.
 - feat!: the MCP `updateRichText` requires `edits` and no longer takes the deprecated single `path`, `operation`, `value` and `text`, nor answers with a single edit's `count` and `note`. A client still on the old schema gets an error showing the `edits` shape to send instead.
 - feat: `richTextWritePlugin()` from `/plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path. `/lexical` exports `toRichText`.
 - fix: the MCP `create` and `update` convert shorthand inside Lexical blocks, keep a stored custom node's own `text` and `items`, and store a complete tree as sent.

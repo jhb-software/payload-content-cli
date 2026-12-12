@@ -94,6 +94,10 @@ function shorthandOf(features: LexicalFeatureSummary): string {
  * doesn't register, a heading size or list type it doesn't have. Payload
  * stores these on a draft write and refuses them only at publish, or never.
  * A block is left to the block check, which names the blocks allowed.
+ *
+ * Not the editor's own node validations: those for blocks, links and uploads
+ * validate their fields as a publish does, required ones included, which a
+ * draft may leave empty; Payload checks no `listType` at all.
  */
 function nodeProblem(
   node: Record<string, unknown>,

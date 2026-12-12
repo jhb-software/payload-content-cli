@@ -14,7 +14,7 @@ function runCLI(args: string[], input?: string): SpawnSyncReturns<string> {
     encoding: "utf-8",
     input,
     env: {
-      PAYLOAD_URL: "http://payload.invalid",
+      PAYLOAD_URL: "https://payload.invalid",
       PAYLOAD_API_KEY: "fake-key-for-local-tests",
       ...process.env,
     },

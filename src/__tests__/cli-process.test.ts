@@ -25,7 +25,7 @@ function runCLI(args: string[]): SpawnSyncReturns<string> {
       // Fake baseline env so local-only tests (lexical, arg validation) reach
       // their assertions instead of failing the early "missing env vars" check.
       // Remote tests gate on real env via hasRemoteEnv and override these.
-      PAYLOAD_URL: "http://payload.invalid",
+      PAYLOAD_URL: "https://payload.invalid",
       PAYLOAD_API_KEY: "fake-key-for-local-tests",
       ...process.env,
       PAYLOAD_OUTPUT_DIR: CONTENT_DIR,

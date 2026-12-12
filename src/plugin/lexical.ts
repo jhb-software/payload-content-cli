@@ -252,6 +252,19 @@ function normalizeLexicalFeatures(editor: any): NormalizedFeature[] | undefined 
 }
 
 /**
+ * The props of one feature of a Lexical editor, `{}` when the editor doesn't
+ * have it, or `undefined` when the editor isn't Lexical.
+ */
+export function lexicalFeatureProps(
+  editor: unknown,
+  key: string,
+): Record<string, unknown> | undefined {
+  const features = normalizeLexicalFeatures(editor);
+  if (!features) return undefined;
+  return features.find((feature) => feature.key === key)?.props ?? {};
+}
+
+/**
  * Everything a feature projection may write to. Each projection buckets one
  * feature key's config into the summary-in-progress.
  */

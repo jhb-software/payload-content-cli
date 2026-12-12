@@ -327,6 +327,14 @@ export function hydrateFields(value: unknown, path = ""): unknown {
  * A whole rich-text value as an agent writes it: a list of nodes, or
  * `{root: {children}}`, with nodes as read or as shorthand. Anything else is
  * refused, since a draft write would store it unchecked.
+ *
+ * A complete tree, which this leaves as it is, comes back as sent (the same
+ * object) and unchecked, so content saved before the check still saves. A
+ * value it completes is checked, and refused when the result isn't valid.
+ *
+ * Takes a value, not a field config: rich text inside a block node's fields is
+ * completed only as `{root: {children}}`. A bare list of nodes there is left
+ * as it is. Every refusal names the path, down to the node (`content.2`).
  */
 export function toRichText(value: unknown, path: string): unknown {
   if (value === null || value === undefined) return value;
@@ -350,7 +358,14 @@ export function toRichText(value: unknown, path: string): unknown {
       children: children.map((child, i) => toNodeAt(child, joinPath(path, i))),
     },
   };
-  assertValidTree(richText.root.children);
+  if (sameValue(richText, value)) return value;
+  try {
+    assertValidTree(richText.root.children);
+  } catch (err) {
+    if (err instanceof LexicalError)
+      throw new LexicalError(err.code, `${path}: ${err.message}`, path);
+    throw err;
+  }
   return richText;
 }
 
@@ -364,6 +379,23 @@ export function toNodeAt(input: unknown, path: string): LexicalNode {
     }
     throw err;
   }
+}
+
+/** Whether two JSON values are equal, ignoring key order and keys set to `undefined`. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, i) => sameValue(item, b[i]))
+    );
+  }
+  if (isRecord(a) && isRecord(b)) {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    return [...keys].every((key) => sameValue(a[key], b[key]));
+  }
+  return a === b;
 }
 
 /** An outline as a read shows it: lines `<path>.0 …`, `<path>.1 …`, in order. */
@@ -461,7 +493,9 @@ export function freshenBlockIds(value: unknown, taken: Set<string>): void {
  * text}`, `{type: "h2", text}`, `{type: "ul" | "ol", items}`, `{type: "hr"}`,
  * `{type: "upload", value}`, and `text` in place of `children` on elements
  * that hold text (paragraphs, headings, quotes, list items, links), at any
- * depth. `path` names the node in errors about rich text inside it.
+ * depth. `items` is refused on other nodes, unless given with a `version`, as a
+ * stored custom node may hold it. `path` names the node in errors about rich
+ * text inside it.
  */
 export function toNode(input: unknown, path = ""): LexicalNode {
   let value = input;
@@ -479,7 +513,8 @@ export function toNode(input: unknown, path = ""): LexicalNode {
     );
   }
   const { type, text, items, ...rest } = value;
-  if (items !== undefined && type !== "ul" && type !== "ol") {
+  // A node with its `version` is taken as stored: a custom one keeps its own `items`.
+  if (items !== undefined && type !== "ul" && type !== "ol" && rest.version === undefined) {
     throw new LexicalError(
       "INVALID_NODE",
       `"items" is shorthand for "ul" and "ol" only; a "${type}" node takes "children". Use {"type":"ul","items":[…]} or {"type":"ol","items":[…]}, or give the list its listitem nodes as children.`,
@@ -509,7 +544,8 @@ export function toNode(input: unknown, path = ""): LexicalNode {
     throw new LexicalError("INVALID_NODE", 'A block node needs "fields" with a "blockType".');
   }
 
-  const node = { ...rest, type: type === "p" ? "paragraph" : type, text } as LexicalNode;
+  const node = { ...rest, type: type === "p" ? "paragraph" : type, text, items } as LexicalNode;
+  if (items === undefined) delete node.items;
   if (text === undefined) delete node.text;
   return hydrateNode(type === "text" ? node : expandText(node), path);
 }

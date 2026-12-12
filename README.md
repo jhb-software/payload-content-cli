@@ -14,7 +14,7 @@ Helpers that let AI agents work efficiently with Payload CMS content: a CLI, MCP
 | ------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `payload-content` CLI                       | Agents with a shell (Claude Code, Codex…) | Every REST operation as a command, `pull`/`push` content sync, rich-text editing by path, an agent skill                                                                    |
 | [`/mcp`](#mcp-tools)                        | Apps running `@payloadcms/plugin-mcp`     | Seven collection-agnostic content tools: discover, read schemas, find, create, update, edit rich text                                                                       |
-| [`/plugin`](#schema-api-for-custom-tools)   | Your Payload config                       | The schema endpoint the CLI reads, the schema API for your own tools, and `preserveSharedRowsPlugin`, which keeps other locales' translations of array and blocks rows safe |
+| [`/plugin`](#schema-api-for-custom-tools)   | Your Payload config                       | The schema endpoint the CLI reads, the schema API for your own tools, and two write guards: `richTextWritePlugin` and `preserveSharedRowsPlugin`                            |
 | [`/lexical`](#rich-text-from-your-own-code) | Your own scripts and tools                | Read and edit Lexical rich text by dot path; pure functions, no I/O                                                                                                         |
 
 ## Quickstart
@@ -118,7 +118,7 @@ Entity schemas name the blocks a field accepts rather than inlining them, so an 
 
 See [USAGE.md](USAGE.md#build-custom-tools-with-the-schema-api) for the full API.
 
-The plugin also exports `preserveSharedRowsPlugin()`, which refuses API writes that would silently drop other locales' translations of array and blocks rows ([USAGE.md](USAGE.md#keep-translations-of-shared-rows)). It guards every writer, the CLI and the MCP tools included.
+The plugin also exports two write guards, which cover every writer, the CLI and the MCP tools included: `richTextWritePlugin()` stores every rich-text write as Lexical, shorthand included ([USAGE.md](USAGE.md#store-rich-text-as-lexical-on-every-write)), and `preserveSharedRowsPlugin()` refuses writes that would drop other locales' translations of array and blocks rows ([USAGE.md](USAGE.md#keep-translations-of-shared-rows)).
 
 ## Rich text from your own code
 

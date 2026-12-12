@@ -4,44 +4,101 @@
  * without validating it, so anything that isn't Lexical would be saved as is.
  */
 
-import type { Block, Field } from "payload";
-import { toRichText } from "../lexical/view.js";
-import { eachDataField } from "./dataFields.js";
+import type { Block, Field, FieldAffectingData } from "payload";
+import { LexicalError } from "../lexical/errors.js";
+import { isRichText, toRichText } from "../lexical/view.js";
+import { lexicalFeatureProps } from "../plugin/lexical.js";
+import { eachDataField, isObject, resolveBlocks, type DataFieldVisit } from "./dataFields.js";
 
 type Data = Record<string, unknown>;
 
-type Walk = {
-  configBlocks: Block[];
-  /** Top-level fields holding rich text. */
-  found: Set<string>;
-  /** Turn rich text into Lexical, or only find it. */
-  convert: boolean;
-  /** Values to leave as they are. */
-  kept: Set<unknown>;
-};
+type RichTextField = Extract<FieldAffectingData, { type: "richText" }>;
 
-function walk(fields: Field[], data: Data, ctx: Walk) {
-  eachDataField(fields, data, ctx.configBlocks, (field, holder, path, top) => {
-    if (field.type !== "richText") return;
-    const value = holder[field.name];
-    if (ctx.convert && !ctx.kept.has(value)) holder[field.name] = toRichText(value, path);
-    ctx.found.add(top);
-  });
+/** A rich-text value that can't be stored, and the path of the field holding it. */
+export class RichTextWriteError extends Error {
+  constructor(
+    readonly path: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "RichTextWriteError";
+  }
+}
+
+export interface HydrateOptions {
+  /** The config's blocks, which `blockReferences` and editor blocks may name. */
+  configBlocks?: Block[];
+  /** Values to leave as they are (stored rich text an unchanged outline was restored to). */
+  kept?: Set<unknown>;
+  /** `data` is written with `locale: "all"`: localized fields hold a value per locale. */
+  allLocales?: boolean;
+}
+
+/**
+ * The blocks a rich-text field's editor allows, by node type, or `undefined`
+ * when its editor isn't Lexical.
+ */
+function editorBlocks(field: RichTextField, configBlocks: Block[]) {
+  const props = lexicalFeatureProps(field.editor, "blocks");
+  if (!props) return undefined;
+  return {
+    block: resolveBlocks(props.blocks, configBlocks),
+    inlineBlock: resolveBlocks(props.inlineBlocks, configBlocks),
+  };
 }
 
 /**
  * Turn every rich-text value `data` sets into Lexical, in place, refusing one
- * that isn't. Values in `kept` (stored rich text an unchanged outline was
- * restored to) stay as they are. Answers the top-level fields that hold rich text.
+ * that isn't with a `RichTextWriteError` naming its path. Goes into the fields
+ * of Lexical blocks by their config, so a bare list of nodes there is
+ * converted too. Answers the top-level fields that hold rich text.
  */
 export function hydrateRichText(
   fields: Field[],
   data: Data,
-  configBlocks: Block[] = [],
-  kept: Set<unknown> = new Set(),
+  options: HydrateOptions = {},
 ): string[] {
+  const { configBlocks = [], kept = new Set(), allLocales = false } = options;
   const found = new Set<string>();
-  walk(fields, data, { configBlocks, found, convert: true, kept });
+
+  type Blocks = NonNullable<ReturnType<typeof editorBlocks>>;
+  const inNodes = (nodes: unknown[], blocks: Blocks, path: string, top: string) =>
+    nodes.forEach((node, index) => {
+      if (!isObject(node)) return;
+      const here = `${path}.${index}`;
+      const { type, fields } = node;
+      const allowed = type === "block" || type === "inlineBlock" ? blocks[type] : [];
+      const block = isObject(fields)
+        ? allowed.find((candidate) => candidate.slug === fields.blockType)
+        : undefined;
+      if (block) {
+        eachDataField(block.fields, fields as Data, configBlocks, visit, {
+          path: `${here}.fields.`,
+          top,
+        });
+      }
+      if (Array.isArray(node.children)) inNodes(node.children, blocks, `${here}.children`, top);
+    });
+
+  const visit: DataFieldVisit = (field, holder, key, path, top) => {
+    if (field.type !== "richText") return;
+    found.add(top);
+    // Another editor's rich text isn't Lexical, and isn't this walk's to convert.
+    const blocks = editorBlocks(field, configBlocks);
+    if (!blocks || kept.has(holder[key])) return;
+    try {
+      holder[key] = toRichText(holder[key], path);
+    } catch (err) {
+      if (err instanceof LexicalError) throw new RichTextWriteError(path, err.message);
+      throw err;
+    }
+    const value = holder[key];
+    if (isRichText(value)) {
+      inNodes(value.root.children, blocks, path, top);
+    }
+  };
+
+  eachDataField(fields, data, configBlocks, visit, { allLocales });
   return [...found];
 }
 
@@ -52,7 +109,9 @@ export function richTextFieldsIn(
   configBlocks: Block[] = [],
 ): string[] {
   const found = new Set<string>();
-  walk(fields, data, { configBlocks, found, convert: false, kept: new Set() });
+  eachDataField(fields, data, configBlocks, (field, _holder, _key, _path, top) => {
+    if (field.type === "richText") found.add(top);
+  });
   return [...found];
 }
 

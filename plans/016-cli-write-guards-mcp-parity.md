@@ -19,7 +19,7 @@ Only `create` and `update`. `push` sends whole pulled files with row ids, so it 
 
 4. **Publishing over a newer draft.** Seen in practice with agents writing over plain REST. A publish by id starts from the latest draft, so it puts someone's unreviewed draft changes live along with the edit; a bulk publish starts from the live documents and discards them. Before an `update` without `--draft` on a collection with drafts, compare the draft's and the live version's `updatedAt` (one extra GET, `withNewerDrafts` in `src/mcp/write.ts`) and refuse, pointing at `--draft` or an explicit flag to publish anyway. Refuse rather than warn: after the write the draft is already live. The MCP `update` only guards the bulk case today; guard by-id writes there too, with the same message.
 
-Unknown locales are plan 019.
+Unknown locales are already refused by the CLI and the MCP tools.
 
 ## Approach
 
@@ -27,4 +27,4 @@ The checks need field configs. The CLI gets them from the plugin's `/content-cli
 
 ## Not now
 
-- The rich-text checks (block slugs, missing link targets). They matter for draft writes, which skip Payload's validation; revisit with plan 017, which brings rich text into `create`/`update` data.
+- The rich-text checks (block slugs, missing link targets). They matter for draft writes, which skip Payload's validation; revisit now that `create`/`update` take rich-text shorthand.

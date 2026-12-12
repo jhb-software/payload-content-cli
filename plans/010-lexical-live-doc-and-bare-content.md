@@ -7,7 +7,7 @@ priority: high
 
 # Lexical subcommands against live docs and bare-content files
 
-The `lexical` subcommands work on a pulled file shaped like a full document, with rich text addressed by dot path (`content.3`, `layout.1.richText.3.fields.body.0`, plan 015). For an agent making a surgical edit to a live document that means a three-command round trip:
+The `lexical` subcommands work on a pulled file shaped like a full document, with rich text addressed by dot path (`content.3`, `layout.1.richText.3.fields.body.0`). For an agent making a surgical edit to a live document that means a three-command round trip:
 
 ```bash
 payload-content find episodes 6a0b... --select '{"content":true}' > /tmp/doc.json

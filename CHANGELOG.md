@@ -2,82 +2,45 @@
 
 ## Unreleased
 
-- fix!: the CLI takes the URL, API key and auth collection together from one place (shell, profile or `.env`), and stops with an error when that place sets only the URL or only the key. It no longer combines, say, a `PAYLOAD_URL` from `.env` with a `PAYLOAD_API_KEY` from the shell.
-- feat!: the MCP `updateRichText` requires `edits` and no longer takes the deprecated single `path`, `operation`, `value` and `text`, nor answers with a single edit's `count` and `note`. A client still on the old schema gets an error showing the `edits` shape to send instead.
-- feat: `richTextWritePlugin()` from `/plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path. `/lexical` exports `toRichText`.
-- fix: the MCP `create` and `update` convert shorthand inside Lexical blocks, keep a stored custom node's own `text` and `items`, and store a complete tree as sent.
-- fix: the MCP `create`, `update` and `updateRichText` refuse a rich-text node its editor doesn't take (unknown type, heading size, `listType`) on a draft write too, naming the node's path. Payload refused these only at publish, or never.
-- fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol` instead of dropping them, keeps `children` and `start` given to `ul`/`ol`, takes `text` on nested elements like `listitem`, and numbers list items, also after `updateRichText` inserts one, so the list publishes.
-- fix: the schema lists a field's inline blocks (`BlocksFeature({ inlineBlocks })`), so the MCP write tools no longer refuse them.
-- fix: the MCP write tools name a refused validation by field path and locale (`Not published in de: title is required`) instead of Payload's mix of admin labels and paths.
-- fix: every MCP tool input property is listed with a type. `find.select`, `update.data` and `updateRichText.value` were listed as a bare `$ref` or `{}`.
+Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 
-## 0.6.0-beta.7
-
-- fix: the MCP `find` reads relationships to several collections, `hasMany` relationships and `hasMany` texts and numbers inside an array addressed by `path` or named by `select`. Payload's Postgres and SQLite adapters left them out, so a stored value read as unset.
-- fix: the MCP `create` and `update` refuse a relationship or upload value its field can't store (a bare id where the field takes `{ relationTo, value }`, a `relationTo` it doesn't allow), naming the path and the shape it takes. Payload saved these as no value, as a draft and sometimes when publishing.
-- fix: the MCP `getBlockSchema` error for an unknown slug says `Did you mean "hero"?` for a single slug, and points to where the schema tree lists a field's allowed blocks instead of JSON keys the agent never sees.
-
-## 0.6.0-beta.6
-
-- feat: the MCP `getEntitySchema` takes `path`, a dot path or a list of them, and answers the tree pruned to those fields, so an agent editing one group or tab doesn't read the whole schema.
-- feat: the MCP `update` adds a `note` when its `where` matches no document the caller may update (no published one, for a bulk publish), so an agent doesn't read the empty `ids` as success.
-
-## 0.6.0-beta.5
-
-- feat: the MCP `updateRichText` takes `edits`, a list of edits saved together as one version or not at all. Paths refer to the document as `find` showed it. It answers `{ results, shifted? }`. A single `path`/`operation`/`value`/`text` still works and answers as before, for clients that cached the old schema.
-- feat: the MCP `resolveLocale` hook receives the parsed `where` of a `find` or `update` that names its documents by filter, so a multi-tenant app can pick the tenant's locale without an id.
-- feat: the MCP schema trees spell out rules with `scope: "document"` (`[when /a = x]`) and `includes` (`[when a has x]`, `[when a has any of (x | y)]`) instead of their JSON.
-
-## 0.6.0-beta.4
-
-- fix: `preserveSharedRowsPlugin` respects the caller's read access, so anonymous REST and GraphQL callers can't get row ids or probe documents with `where` filters. Callers who can update but not read can no longer write shared fields.
-- fix: require zod 4.6.7 or later, which fixes a memory exhaustion advisory.
-
-## 0.6.0-beta.3
-
-- feat: the MCP schema trees spell out published conditions (`[when layout.type = grid]`) instead of their JSON; other shapes stay JSON, a sentence shows as written.
-- feat: a field declaring `admin.custom.requiredWhen` carries the rule as `FieldSchema.requiredWhen`, marked `[required when …]` in the MCP schema trees.
-- feat: `./mcp` exports `renderSchemaTree` and `SCHEMA_TREE_LEGEND`, for an app's own schema endpoint or CLI.
-
-## 0.6.0-beta.2
-
-- fix: `--locale` reads without fallback, so writing back no longer stores the default locale's text as a translation. Untranslated required fields now fail on `push`; re-pull older locale files.
-- fix: unknown locales (`--locale`, MCP `locale`) are refused instead of falling back to the default locale.
-- feat: `getBlockSchema` suggests the slug meant for an unknown one (`CodeBlock` → `code`).
-- fix: the MCP `find` reads a field a locale has no value for as `null`, `updateRichText` starts rich text inside one, and a path naming a field that doesn't exist lists the fields that do (up to 30).
-- feat: `errorResult(message, details?)` in `./mcp` answers `{ error, details }`.
-- feat: the MCP `getEntitySchema` marks arrays and blocks whose rows every locale shares `(rows shared by all locales)` (`FieldSchema.sharedRows`), and a localized named tab `(localized)`.
-- fix: `preserveSharedRowsPlugin` also guards lists inside a block that nests itself.
-- fix: writing a global in one locale no longer copies the default locale's values into its untranslated fields, from the MCP `update` and `updateRichText`, nor through `preserveSharedRowsPlugin` (CLI and REST writes with rows).
-- fix: a block row sent with its id but without `blockType`, which Payload takes from the stored row, is no longer skipped: `preserveSharedRowsPlugin` and the MCP `update` check the rows inside it, and `update` converts its rich text.
-
-## 0.6.0-beta.1
-
-- feat: the MCP `find` takes a list of paths, answering with their values keyed by path.
-- feat: outlines (CLI `lexical read`, `readAtPath`, MCP `find`) show link text in brackets and bold and italic text as `**…**` and `*…*`, up to 120 characters of a node's text instead of 80, and no longer a link count.
-- fix: the MCP `find` refuses `path` and `text` with `locale: "all"`, which read one locale, instead of finding nothing at a path that lacks the locale segment.
-- feat: `insert` (CLI, `editAtPath`, MCP `updateRichText`) takes a list of nodes, inserting them in order at one index.
-- fix: the MCP `create` and `update` take rich text as a list of nodes, shorthand included, or `{root: {children}}`, and refuse other values, blocks the field doesn't allow and links to missing documents, instead of saving them unchecked into a draft.
-- feat: `lexical search`/`link` (and `searchRichText`, `linkRichText`, the MCP `updateRichText` `link`) accept a path to a node or text node inside rich text, such as `content.2`, and stay within it. `link` answers with the node's outline line.
-- feat: the MCP schema tree names the hidden read-only fields an app maintains, which `find` returns but nothing may write, and the fields an app adds to rich-text links.
-- feat: `./mcp` exports `jsonResult`, `textResult`, `errorResult`, `parseTarget` and `openTarget` for an app's own tools, and `./lexical` exports the `LexicalLinkNode` and `RichTextValue` types.
-- feat: `preserveSharedRowsPlugin()` only hooks collections and globals with a shared array or blocks field, and runs after the app's other plugins, guarding the collections they add.
-- fix: `lexical link` (and `linkRichText`, the MCP `updateRichText` `link`) keeps the formatting and style of the text it links.
-- fix: `set` (CLI, `editAtPath`, MCP) refuses shorthand that would drop links, formatting or inline nodes, pointing to the text node's `text` instead.
-- fix: the MCP `update` refuses data that leaves out stored array or blocks rows, which Payload would delete, and bulk updates that write rows, unless `replaceRows: true`.
-- fix: the MCP tools refuse a locale the app doesn't have, naming the ones it has, instead of reading nothing and dropping writes without an error.
-- fix: `McpTool` annotations accept `openWorldHint`, and the content tools set it to `false`.
-- fix: after `pull --draft`, `diff` and `push` compare against the latest draft instead of the published version, so an unpublished draft no longer shows a false conflict, and `push --dry-run` reports the conflicts a real push would hit.
-- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, and edits to several locales of one document push in one run without a false conflict.
-
-## 0.6.0-beta.0
+### Breaking
 
 - **breaking:** the `lexical` commands address rich text by one dot path (`layout.1.richText.3.fields.body.0`), through array rows and nested blocks: `read [path]`, `set`, `insert`, `delete`, `search [path]`, `link [path] --text`, `diff [path]`. `list`, `get`, `add`, `replace`, `remove`, `--field`, `--at`, `link --search`/`--label` and the node flags are removed.
-- **breaking:** `./lexical` drops `editRichText`, `readRichText`, `getRichTextNode`, `extractRichTextBlocks`, the node builders and the type guards. `searchRichText`, `extractRichTextLinks` and `diffRichText` take a path and return full paths.
-- feat: `./lexical` adds `readAtPath`, `editAtPath`, `linkRichText` and `richTextPaths`.
-- feat: new `./mcp` entry point. `createMcpContentTools()` adds seven collection-agnostic tools to `@payloadcms/plugin-mcp`: `listEntities`, `getEntitySchema`, `getBlockSchema`, `find`, `create`, `update` and `updateRichText`. They write drafts by default, read without locale fallback, show rich text as the same outlines as `lexical read`, and edit it by dot path.
-- feat: `preserveSharedRowsPlugin()` in `./plugin` refuses updates that would silently drop other locales' translations of array and blocks rows.
+- **breaking:** `./lexical` drops `editRichText`, `readRichText`, `getRichTextNode`, `extractRichTextBlocks`, the node builders and the type guards. `searchRichText`, `extractRichTextLinks` and `diffRichText` take a path and return full paths. It adds `readAtPath`, `editAtPath`, `linkRichText`, `richTextPaths` and `toRichText`, and the `LexicalLinkNode` and `RichTextValue` types.
+- **breaking:** `--locale` reads without fallback, so writing back no longer stores the default locale's text as a translation. Untranslated required fields now fail on `push`; re-pull older locale files.
+- **breaking:** an unknown locale (`--locale`, MCP `locale`) is refused, naming the ones the app has, instead of falling back to the default locale or dropping writes.
+- **breaking (since 0.6.0-beta.5):** the MCP `updateRichText` requires `edits` and no longer takes the single `path`, `operation`, `value` and `text`. A client still on the old schema gets an error showing the `edits` shape.
+- **breaking:** the CLI takes the URL, API key and auth collection together from one place (shell, profile or `.env`), and commands that talk to the server stop with an error when that place sets only the URL or only the key. It no longer combines, say, a `PAYLOAD_URL` from `.env` with a `PAYLOAD_API_KEY` from the shell.
+
+### MCP tools (new `./mcp` entry point)
+
+- feat: `createMcpContentTools()` adds seven collection-agnostic tools to `@payloadcms/plugin-mcp`: `listEntities`, `getEntitySchema`, `getBlockSchema`, `find`, `create`, `update` and `updateRichText`. They write drafts by default, read without locale fallback, show rich text as the same outlines as `lexical read`, and edit it by dot path. Hooks: `resolveLocale` (also given the parsed `where` of a `find` or `update`) and `checkId`.
+- feat: `updateRichText` takes `edits`, a list of `set`/`insert`/`delete`/`link` edits saved together as one version or not at all, with paths referring to the document as `find` showed it. It answers `{ results, shifted? }`.
+- feat: `find` takes a path or a list of paths, answering with their values keyed by path, and `text` to search rich text. A field a locale has no value for reads as `null`, and a path naming a missing field lists the fields that do exist.
+- feat: `getEntitySchema` answers a field tree and takes `path`, a dot path or a list of them, to prune it to those fields. The trees spell out conditions (`[when layout.type = grid]`, `[when /a = x]`, `[when a has x]`), `admin.custom.requiredWhen` rules (`[required when …]`), rows shared by all locales, localized named tabs, inline blocks, the fields an app adds to links, and the hidden read-only fields an app maintains.
+- feat: `getBlockSchema` suggests the slug meant for an unknown one (`CodeBlock` → `code`, `Did you mean "hero"?`) and otherwise lists the valid slugs and where a field's own are.
+- feat: `update` adds a `note` when its `where` matches no document the caller may update.
+- feat: `create`, `update` and `updateRichText` take rich text as nodes, shorthand included, or `{root: {children}}`, and refuse what Payload would save broken or lose: values that aren't rich text, blocks or nodes the editor doesn't take (also on drafts), links to missing documents, relationship values the field can't store, data that leaves out stored array or blocks rows or a bulk update that writes rows (unless `replaceRows: true`), and publishing over a newer draft in bulk (unless `overwriteDraft: true`). Refusals name the field path and locale.
+- feat: `./mcp` exports `renderSchemaTree`, `SCHEMA_TREE_LEGEND`, `jsonResult`, `textResult`, `errorResult(message, details?)`, `parseTarget` and `openTarget` for an app's own tools. `McpTool` annotations accept `openWorldHint`, and the content tools set it to `false`.
+
+### Plugins
+
+- feat: `preserveSharedRowsPlugin()` in `./plugin` refuses updates that would silently drop other locales' translations of array and blocks rows, also in nested blocks and globals. It hooks only collections and globals with such a field, runs after the app's other plugins, and respects the caller's read access.
+- feat: `richTextWritePlugin()` in `./plugin` stores every rich-text write as full Lexical, shorthand included, and refuses a value that isn't rich text, naming its path.
+- feat: the schema carries `FieldSchema.requiredWhen` and `FieldSchema.sharedRows`.
+
+### CLI and `./lexical`
+
+- feat: outlines (CLI `lexical read`, `readAtPath`, MCP `find`) show link text in brackets and bold and italic text as `**…**` and `*…*`, up to 120 characters of a node's text.
+- feat: `insert` takes a list of nodes, inserting them in order at one index.
+- feat: `lexical search`/`link` accept a path to a node or text node inside rich text and stay within it. `link` keeps the formatting of the text it links and answers with the node's outline line.
+- fix: `set` refuses shorthand that would drop links, formatting or inline nodes, pointing to the text node's `text` instead.
+- fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol`, keeps `children` and `start` on lists, takes `text` on nested elements like `listitem`, and numbers list items so the list publishes.
+- fix: after `pull --draft`, `diff` and `push` compare against the latest draft, so an unpublished draft no longer shows a false conflict, and `push --dry-run` reports the conflicts a real push would hit.
+- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, and edits to several locales of one document push in one run.
+- fix: `discover` names the right package for the plugin import.
+- fix: require zod 4.6.7 or later, which fixes a memory exhaustion advisory.
 
 ## 0.5.0
 

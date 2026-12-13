@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 

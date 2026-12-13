@@ -551,7 +551,12 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
       await new PayloadClient(config).deleteDoc("posts", postId);
     });
 
-    async function pullAndDraftPushEn(pullDraft: boolean) {
+    async function pullAndDraftPushEn(
+      pullDraft: boolean,
+      change = (en: Record<string, unknown>) => {
+        en.excerpt = `en ${Date.now()}`;
+      },
+    ) {
       await new PayloadClient(config).updateDoc(
         "posts",
         postId,
@@ -566,9 +571,10 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
         draft: pullDraft,
       });
       const en = await readJson(file("en"));
-      en.excerpt = `en ${Date.now()}`;
+      change(en);
       await fs.writeFile(file("en"), JSON.stringify(en, null, 2) + "\n");
       await push(config, { files: [file("en")], draft: true });
+      return en;
     }
 
     it("keeps a sibling pulled as published in sync after a draft push of a localized edit", async () => {
@@ -577,6 +583,24 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
       const result = await diff(config);
 
       expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
+    });
+
+    it("doesn't let a sibling pulled as published undo a draft push to a shared field", async () => {
+      const en = await pullAndDraftPushEn(false, (doc) => {
+        doc.status = doc.status === "published" ? "draft" : "published";
+      });
+      const de = await readJson(file("de"));
+      de.excerpt = `de ${Date.now()}`;
+      await fs.writeFile(file("de"), JSON.stringify(de, null, 2) + "\n");
+
+      const result = await push(config, { files: [file("de")], draft: true });
+
+      expect(result.conflicts).toBe(1);
+      const remote = await new PayloadClient(config).getDoc("posts", postId, {
+        locale: "de",
+        draft: true,
+      });
+      expect(remote.status).toBe(en.status);
     });
 
     it("keeps a sibling pulled as a draft in sync after a draft push of a localized edit", async () => {

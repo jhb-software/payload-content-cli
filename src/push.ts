@@ -62,8 +62,8 @@ interface SiblingRead {
 }
 
 /**
- * Read each sibling locale of `entry` as the server holds it, in the view
- * (draft or published) its file tracks, keyed by manifest key. Reading them
+ * Read each sibling locale of `entry` as the server holds it, as its latest
+ * draft or as published, keyed by manifest key. Reading them
  * before and after a push tells which ones the push left alone: a sibling
  * whose fields the push changed (a field the locales share) must keep showing
  * as changed remotely, or pushing it later would silently undo the change.
@@ -72,12 +72,12 @@ async function readSiblings(
   client: PayloadClient,
   entry: ContentEntry,
   keys: string[],
-  manifest: Manifest,
+  draft: boolean | undefined,
 ): Promise<Map<string, SiblingRead>> {
   const reads = await Promise.all(
     keys.map(async (key): Promise<[string, SiblingRead] | null> => {
       const { locale } = parseLocaleFilename(key.slice(key.lastIndexOf("/") + 1));
-      const options = { locale: locale!, draft: manifest.documents[key].draft, depth: 0 };
+      const options = { locale: locale!, draft, depth: 0 };
       try {
         // `_status` is left out: push sets it from `--draft`, not from the file.
         const {
@@ -89,7 +89,7 @@ async function readSiblings(
           : await client.getDoc(entry.collection, entry.id!, options);
         return [
           key,
-          { content: JSON.stringify(doc, withoutRowIds), updatedAt: (updatedAt as string) ?? null },
+          { content: JSON.stringify(doc, comparable), updatedAt: (updatedAt as string) ?? null },
         ];
       } catch {
         return null; // Unreadable: leave the sibling to show as changed remotely.
@@ -100,23 +100,26 @@ async function readSiblings(
 }
 
 /**
- * Leaves out the ids of array and blocks rows: apps that rebuild an array on
- * every save (breadcrumbs) give its rows new ids, which no edit to a locale
- * file is about.
+ * Compares as JSON with sorted keys, since the draft and published views list
+ * fields in different orders, and without the ids of array and blocks rows:
+ * apps that rebuild an array on every save (breadcrumbs) give its rows new ids,
+ * which no edit to a locale file is about.
  */
-function withoutRowIds(this: unknown, _key: string, value: unknown): unknown {
-  if (!Array.isArray(this) || typeof value !== "object" || value === null || Array.isArray(value)) {
-    return value;
-  }
-  const { id: _, ...row } = value as Record<string, unknown>;
-  return row;
+function comparable(this: unknown, _key: string, value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const entries = Object.entries(value).filter(([name]) => !(Array.isArray(this) && name === "id"));
+  return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /**
- * Run `update`, the push of one file, and record it in the manifest. Sibling
- * locale files whose content on the server is the same before and after the
- * push move along to the version they now read as, rather than turning up as
- * remote changes.
+ * Run `update`, the push of one file, and record it in the manifest.
+ *
+ * Its sibling locale files, in sync before the push, are compared in the view
+ * the push writes (draft or published). If the push left them unchanged
+ * there, and that view held what they track, they move along to it rather than
+ * turning up as remote changes. Otherwise they keep their old `updatedAt` but
+ * track the pushed view, so the change shows up as a remote change there and
+ * pushing them can't undo it.
  */
 async function pushAndRecord(
   client: PayloadClient,
@@ -131,17 +134,34 @@ async function pushAndRecord(
     await update();
     return;
   }
-  const before = await readSiblings(client, entry, syncedSiblings(manifest, key), manifest);
+  const siblings = syncedSiblings(manifest, key);
+  const tracked = manifest.documents[key]?.draft;
+  const switching = Boolean(tracked) !== Boolean(draft);
+  const [before, trackedBefore] = await Promise.all([
+    readSiblings(client, entry, siblings, draft),
+    switching ? readSiblings(client, entry, siblings, tracked) : undefined,
+  ]);
   const result = await update();
-  const after = await readSiblings(client, entry, [...before.keys()], manifest);
+  const after = await readSiblings(client, entry, [...before.keys()], draft);
   manifest.documents[key] = {
     hash: contentHash(raw),
     updatedAt: (result.updatedAt as string) ?? null,
     ...(draft ? { draft: true as const } : {}),
   };
-  for (const [sibling, read] of before) {
+  for (const sibling of siblings) {
+    const old = manifest.documents[sibling];
+    const read = before.get(sibling);
     const now = after.get(sibling);
-    if (now?.content === read.content) manifest.documents[sibling].updatedAt = now.updatedAt;
+    const unchanged =
+      read !== undefined &&
+      now?.content === read.content &&
+      (!trackedBefore || trackedBefore.get(sibling)?.content === read.content);
+    if (!unchanged && !switching) continue;
+    manifest.documents[sibling] = {
+      hash: old.hash,
+      updatedAt: unchanged ? now!.updatedAt : old.updatedAt,
+      ...(draft ? { draft: true as const } : {}),
+    };
   }
 }
 

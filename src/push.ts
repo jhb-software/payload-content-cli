@@ -30,39 +30,95 @@ export interface PushResult {
 }
 
 /**
- * Record a pushed file in the manifest. Every locale of a document shares its
- * `updatedAt`, so sibling locale files that were in sync with the version this
- * push replaced move along with it rather than turning up as remote changes.
+ * The other locale files of the document `key` names that were in sync with
+ * the version a push to `key` replaces. Every locale of a document shares its
+ * `updatedAt`, so these would turn up as remote changes after the push.
  */
-function recordPush(
+function syncedSiblings(manifest: Manifest, key: string): string[] {
+  const previous = manifest.documents[key];
+  if (!previous?.updatedAt) return [];
+  const dir = key.slice(0, key.lastIndexOf("/") + 1);
+  const { base, locale } = parseLocaleFilename(key.slice(dir.length));
+  if (!locale) return [];
+  return Object.entries(manifest.documents)
+    .filter(([other, entry]) => {
+      const name = other.slice(dir.length);
+      if (other === key || !other.startsWith(dir) || name.includes("/")) return false;
+      const sibling = parseLocaleFilename(name);
+      return (
+        sibling.base === base &&
+        Boolean(sibling.locale) &&
+        entry.updatedAt === previous.updatedAt &&
+        Boolean(entry.draft) === Boolean(previous.draft)
+      );
+    })
+    .map(([other]) => other);
+}
+
+/**
+ * Read each sibling locale of `entry` as the server holds it, keyed by
+ * manifest key, without `updatedAt` and row ids. Reading them before and after a push
+ * tells which ones the push left alone: a sibling whose fields the push
+ * changed (a field the locales share) must keep showing as changed remotely,
+ * or pushing it later would silently undo the change.
+ */
+async function readSiblings(
+  client: PayloadClient,
+  entry: ContentEntry,
+  keys: string[],
   manifest: Manifest,
+): Promise<Map<string, string>> {
+  const read = new Map<string, string>();
+  for (const key of keys) {
+    const { locale } = parseLocaleFilename(key.slice(key.lastIndexOf("/") + 1));
+    const options = { locale: locale!, draft: manifest.documents[key].draft, depth: 0 };
+    try {
+      const { updatedAt: _, ...doc } =
+        entry.type === "global"
+          ? await client.getGlobal(entry.collection, options)
+          : await client.getDoc(entry.collection, entry.id!, options);
+      // Row ids are left out: apps that rebuild an array on every save (breadcrumbs)
+      // give its rows new ids without changing anything a locale file holds.
+      read.set(
+        key,
+        JSON.stringify(doc, (name, value) => (name === "id" ? undefined : value)),
+      );
+    } catch {
+      // Unreadable: leave the sibling to show as changed remotely.
+    }
+  }
+  return read;
+}
+
+/**
+ * Run `update`, the push of one file, and record it in the manifest. Sibling
+ * locale files whose content on the server is the same before and after the
+ * push move along with it rather than turning up as remote changes.
+ */
+async function pushAndRecord(
+  client: PayloadClient,
+  manifest: Manifest | null,
+  entry: ContentEntry,
   key: string,
   raw: string,
-  updatedAt: string | null,
   draft: boolean | undefined,
-): void {
-  const previous = manifest.documents[key];
+  update: () => Promise<Record<string, unknown>>,
+): Promise<void> {
+  if (!manifest) {
+    await update();
+    return;
+  }
+  const before = await readSiblings(client, entry, syncedSiblings(manifest, key), manifest);
+  const result = await update();
+  const after = await readSiblings(client, entry, [...before.keys()], manifest);
+  const updatedAt = (result.updatedAt as string) ?? null;
   manifest.documents[key] = {
     hash: contentHash(raw),
     updatedAt,
     ...(draft ? { draft: true as const } : {}),
   };
-  if (!previous?.updatedAt) return;
-  const dir = key.slice(0, key.lastIndexOf("/") + 1);
-  const { base, locale } = parseLocaleFilename(key.slice(dir.length));
-  if (!locale) return;
-  for (const [other, entry] of Object.entries(manifest.documents)) {
-    const name = other.slice(dir.length);
-    if (other === key || !other.startsWith(dir) || name.includes("/")) continue;
-    const sibling = parseLocaleFilename(name);
-    if (
-      sibling.base === base &&
-      sibling.locale &&
-      entry.updatedAt === previous.updatedAt &&
-      Boolean(entry.draft) === Boolean(previous.draft)
-    ) {
-      entry.updatedAt = updatedAt;
-    }
+  for (const [sibling, content] of before) {
+    if (after.get(sibling) === content) manifest.documents[sibling].updatedAt = updatedAt;
   }
 }
 
@@ -169,6 +225,7 @@ export async function push(config: Config, options: PushOptions = {}): Promise<P
     const raw = await fs.readFile(entry.filePath, "utf-8");
     const doc = JSON.parse(raw) as Record<string, unknown>;
     delete doc.$schema;
+    const key = toManifestKey(outputDir, entry.filePath);
 
     if (entry.type === "global") {
       // Conflict check
@@ -192,21 +249,14 @@ export async function push(config: Config, options: PushOptions = {}): Promise<P
       }
 
       try {
-        const result = await client.updateGlobal(entry.collection, doc, {
-          locale: entry.locale,
-          draft: options.draft,
-        });
+        await pushAndRecord(client, manifest, entry, key, raw, options.draft, () =>
+          client.updateGlobal(entry.collection, doc, {
+            locale: entry.locale,
+            draft: options.draft,
+          }),
+        );
         progress(`  Updated global: ${entry.collection}`);
         pushed++;
-        if (manifest) {
-          recordPush(
-            manifest,
-            toManifestKey(outputDir, entry.filePath),
-            raw,
-            (result.updatedAt as string) ?? null,
-            options.draft,
-          );
-        }
       } catch (err) {
         console.error(`  Failed to update global ${entry.collection}: ${(err as Error).message}`);
         errors++;
@@ -237,21 +287,14 @@ export async function push(config: Config, options: PushOptions = {}): Promise<P
 
       try {
         try {
-          const result = await client.updateDoc(entry.collection, id, doc, {
-            locale: entry.locale,
-            draft: options.draft,
-          });
+          await pushAndRecord(client, manifest, entry, key, raw, options.draft, () =>
+            client.updateDoc(entry.collection, id, doc, {
+              locale: entry.locale,
+              draft: options.draft,
+            }),
+          );
           progress(`  Updated ${entry.collection}/${id}`);
           pushed++;
-          if (manifest) {
-            recordPush(
-              manifest,
-              toManifestKey(outputDir, entry.filePath),
-              raw,
-              (result.updatedAt as string) ?? null,
-              options.draft,
-            );
-          }
         } catch (err) {
           if (err instanceof PayloadApiError && err.isNotFound) {
             const createdDoc = await client.createDoc(entry.collection, doc, {

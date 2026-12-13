@@ -561,7 +561,7 @@ payload-content push --draft                                  # push as drafts
 payload-content push --json                                   # summary as JSON
 ```
 
-Without arguments, pushes files that changed since last pull. Detects conflicts (remote modified after your last pull) and exits with code 2 unless `--force` is set; `--dry-run` reports them too. A document pulled with `--draft` or pushed with `--draft` is compared against its latest draft, so an unpublished draft isn't mistaken for a remote change, by `push` as well as by `diff`.
+Without arguments, pushes files that changed since last pull. Detects conflicts (remote modified after your last pull) and exits with code 2 unless `--force` is set; `--dry-run` reports them too. A document pulled with `--draft` or pushed with `--draft` is compared against its latest draft, so an unpublished draft isn't mistaken for a remote change, by `push` as well as by `diff`. Each locale file holds the whole document, so after pushing one locale, its other locale files stay in sync only if the push left their content unchanged; a change to a field the locales share makes them a remote change, so pushing one can't undo it.
 
 `push` and `pull` refuse to run if the manifest's recorded server URL differs from the current `PAYLOAD_URL` — this protects you from pushing staging content to prod (or vice versa) after a profile/env switch. Pass `--allow-url-change` if the switch is intentional.
 

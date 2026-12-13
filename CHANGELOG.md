@@ -45,7 +45,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 - fix: `set` refuses shorthand that would drop links, formatting or inline nodes, pointing to the text node's `text` instead.
 - fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol`, keeps `children` and `start` on lists, takes `text` on nested elements like `listitem`, and numbers list items so the list publishes.
 - fix: after `pull --draft`, `diff` and `push` compare against the latest draft, so an unpublished draft no longer shows a false conflict, and `push --dry-run` reports the conflicts a real push would hit.
-- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, and edits to several locales of one document push in one run.
+- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, unless the push changed a field the locales share, and edits to several locales of one document push in one run.
 - fix: `discover` names the right package for the plugin import.
 - fix: require zod 4.6.7 or later, which fixes a memory exhaustion advisory.
 

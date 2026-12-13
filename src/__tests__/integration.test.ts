@@ -514,6 +514,20 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
       expect(result.remoteModified).not.toContain(`collections/posts/${postId}_de.json`);
       expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
     });
+
+    it("doesn't let a sibling locale file undo a pushed change to a field the locales share", async () => {
+      const en = await readJson(file("en"));
+      en.status = en.status === "published" ? "draft" : "published";
+      await fs.writeFile(file("en"), JSON.stringify(en, null, 2) + "\n");
+      await push(config, { files: [file("en")] });
+      await edit("de");
+
+      const result = await push(config, { files: [file("de")] });
+
+      expect(result.conflicts).toBe(1);
+      const remote = await new PayloadClient(config).getDoc("posts", postId, { locale: "de" });
+      expect(remote.status).toBe(en.status);
+    });
   });
 
   describe("untranslated locale round trip", () => {

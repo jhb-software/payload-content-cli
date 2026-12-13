@@ -298,9 +298,9 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         if (target.kind === "collection" && (id === undefined) === (where === undefined)) {
           return errorResult("Pass either id or where.");
         }
-        if (where && matchesEverything(where)) {
+        if (target.kind === "collection" && where && !hasCondition(where)) {
           return errorResult(
-            'Refused: an empty where matches every document. Name the documents to change, or pass {"id":{"exists":true}} to change them all.',
+            'Refused: this where has no condition, so it matches every document. Name the documents to change, or pass {"id":{"exists":true}} to change them all.',
           );
         }
 
@@ -396,15 +396,15 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
   };
 }
 
-/** A where with no condition in it, like `{}` or `{and: []}`, which Payload treats as matching every document. */
-function matchesEverything(where: Where): boolean {
-  return Object.entries(where).every(
-    ([key, value]) =>
-      (key === "and" || key === "or") &&
-      Array.isArray(value) &&
-      value.every(
-        (clause) =>
-          typeof clause === "object" && clause !== null && matchesEverything(clause as Where),
-      ),
-  );
+/**
+ * Whether a where holds a condition. One without, like `{}`, `{and: []}` or
+ * `{title: {}}`, matches every document in Payload.
+ */
+function hasCondition(where: unknown): boolean {
+  if (typeof where !== "object" || where === null) return false;
+  return Object.entries(where).some(([key, value]) => {
+    if (typeof value !== "object" || value === null) return false;
+    if (key === "and" || key === "or") return Object.values(value).some(hasCondition);
+    return Object.keys(value).length > 0;
+  });
 }

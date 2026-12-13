@@ -530,6 +530,64 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
     });
   });
 
+  describe("draft locale round trip", () => {
+    let postId: string;
+    const file = (locale: string) =>
+      path.join(CONTENT_DIR, "collections", "posts", `${postId}_${locale}.json`);
+
+    beforeAll(async () => {
+      const client = new PayloadClient(config);
+      const slug = `draft-round-trip-${Date.now()}`;
+      const post = await client.createDoc(
+        "posts",
+        { title: "Title", slug, _status: "published" },
+        { locale: "en" },
+      );
+      postId = post.id as string;
+      await client.updateDoc("posts", postId, { title: "Titel", slug }, { locale: "de" });
+    });
+
+    afterAll(async () => {
+      await new PayloadClient(config).deleteDoc("posts", postId);
+    });
+
+    async function pullAndDraftPushEn(pullDraft: boolean) {
+      await new PayloadClient(config).updateDoc(
+        "posts",
+        postId,
+        { _status: "published" },
+        { locale: "en" },
+      );
+      await cleanup();
+      await pull(config, {
+        collections: ["posts"],
+        locales: ["en", "de"],
+        where: { id: { equals: postId } },
+        draft: pullDraft,
+      });
+      const en = await readJson(file("en"));
+      en.excerpt = `en ${Date.now()}`;
+      await fs.writeFile(file("en"), JSON.stringify(en, null, 2) + "\n");
+      await push(config, { files: [file("en")], draft: true });
+    }
+
+    it("keeps a sibling pulled as published in sync after a draft push of a localized edit", async () => {
+      await pullAndDraftPushEn(false);
+
+      const result = await diff(config);
+
+      expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
+    });
+
+    it("keeps a sibling pulled as a draft in sync after a draft push of a localized edit", async () => {
+      await pullAndDraftPushEn(true);
+
+      const result = await diff(config);
+
+      expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
+    });
+  });
+
   describe("untranslated locale round trip", () => {
     it("answers a write in a locale with that locale's own values", async () => {
       const client = new PayloadClient(config);

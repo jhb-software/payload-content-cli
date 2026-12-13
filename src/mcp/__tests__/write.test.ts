@@ -275,7 +275,14 @@ describe("update", () => {
   it("refuses an empty where clause instead of updating every document", async () => {
     const id = await publishedPost("Untouched", "empty-where");
 
-    for (const where of [{}, "{}", { and: [] }]) {
+    for (const where of [
+      {},
+      "{}",
+      { and: [] },
+      { title: {} },
+      { and: [{ title: {} }] },
+      { or: {} },
+    ]) {
       const result = await tool("update", { collection: "posts", where, data: { title: "All" } });
       expect(result.error).toMatch(/where/);
     }

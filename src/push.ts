@@ -55,45 +55,68 @@ function syncedSiblings(manifest: Manifest, key: string): string[] {
     .map(([other]) => other);
 }
 
+/** A sibling locale as the server holds it, and that version's `updatedAt`. */
+interface SiblingRead {
+  content: string;
+  updatedAt: string | null;
+}
+
 /**
- * Read each sibling locale of `entry` as the server holds it, keyed by
- * manifest key, without `updatedAt` and row ids. Reading them before and after a push
- * tells which ones the push left alone: a sibling whose fields the push
- * changed (a field the locales share) must keep showing as changed remotely,
- * or pushing it later would silently undo the change.
+ * Read each sibling locale of `entry` as the server holds it, in the view
+ * (draft or published) its file tracks, keyed by manifest key. Reading them
+ * before and after a push tells which ones the push left alone: a sibling
+ * whose fields the push changed (a field the locales share) must keep showing
+ * as changed remotely, or pushing it later would silently undo the change.
  */
 async function readSiblings(
   client: PayloadClient,
   entry: ContentEntry,
   keys: string[],
   manifest: Manifest,
-): Promise<Map<string, string>> {
-  const read = new Map<string, string>();
-  for (const key of keys) {
-    const { locale } = parseLocaleFilename(key.slice(key.lastIndexOf("/") + 1));
-    const options = { locale: locale!, draft: manifest.documents[key].draft, depth: 0 };
-    try {
-      const { updatedAt: _, ...doc } =
-        entry.type === "global"
+): Promise<Map<string, SiblingRead>> {
+  const reads = await Promise.all(
+    keys.map(async (key): Promise<[string, SiblingRead] | null> => {
+      const { locale } = parseLocaleFilename(key.slice(key.lastIndexOf("/") + 1));
+      const options = { locale: locale!, draft: manifest.documents[key].draft, depth: 0 };
+      try {
+        // `_status` is left out: push sets it from `--draft`, not from the file.
+        const {
+          updatedAt,
+          _status: _,
+          ...doc
+        } = entry.type === "global"
           ? await client.getGlobal(entry.collection, options)
           : await client.getDoc(entry.collection, entry.id!, options);
-      // Row ids are left out: apps that rebuild an array on every save (breadcrumbs)
-      // give its rows new ids without changing anything a locale file holds.
-      read.set(
-        key,
-        JSON.stringify(doc, (name, value) => (name === "id" ? undefined : value)),
-      );
-    } catch {
-      // Unreadable: leave the sibling to show as changed remotely.
-    }
+        return [
+          key,
+          { content: JSON.stringify(doc, withoutRowIds), updatedAt: (updatedAt as string) ?? null },
+        ];
+      } catch {
+        return null; // Unreadable: leave the sibling to show as changed remotely.
+      }
+    }),
+  );
+  return new Map(reads.filter((read) => read !== null));
+}
+
+/**
+ * Leaves out the ids of array and blocks rows: apps that rebuild an array on
+ * every save (breadcrumbs) give its rows new ids, which no edit to a locale
+ * file is about.
+ */
+function withoutRowIds(this: unknown, _key: string, value: unknown): unknown {
+  if (!Array.isArray(this) || typeof value !== "object" || value === null || Array.isArray(value)) {
+    return value;
   }
-  return read;
+  const { id: _, ...row } = value as Record<string, unknown>;
+  return row;
 }
 
 /**
  * Run `update`, the push of one file, and record it in the manifest. Sibling
  * locale files whose content on the server is the same before and after the
- * push move along with it rather than turning up as remote changes.
+ * push move along to the version they now read as, rather than turning up as
+ * remote changes.
  */
 async function pushAndRecord(
   client: PayloadClient,
@@ -111,14 +134,14 @@ async function pushAndRecord(
   const before = await readSiblings(client, entry, syncedSiblings(manifest, key), manifest);
   const result = await update();
   const after = await readSiblings(client, entry, [...before.keys()], manifest);
-  const updatedAt = (result.updatedAt as string) ?? null;
   manifest.documents[key] = {
     hash: contentHash(raw),
-    updatedAt,
+    updatedAt: (result.updatedAt as string) ?? null,
     ...(draft ? { draft: true as const } : {}),
   };
-  for (const [sibling, content] of before) {
-    if (after.get(sibling) === content) manifest.documents[sibling].updatedAt = updatedAt;
+  for (const [sibling, read] of before) {
+    const now = after.get(sibling);
+    if (now?.content === read.content) manifest.documents[sibling].updatedAt = now.updatedAt;
   }
 }
 

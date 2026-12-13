@@ -272,6 +272,23 @@ describe("update", () => {
     expect(result.error).toMatch(/id or where/);
   });
 
+  it("refuses an empty where clause instead of updating every document", async () => {
+    const id = await publishedPost("Untouched", "empty-where");
+
+    for (const where of [
+      {},
+      "{}",
+      { and: [] },
+      { title: {} },
+      { and: [{ title: {} }] },
+      { or: {} },
+    ]) {
+      const result = await tool("update", { collection: "posts", where, data: { title: "All" } });
+      expect(result.error).toMatch(/where/);
+    }
+    expect((await read(id, true)).title).toBe("Untouched");
+  });
+
   it("refuses an id the app's checkId rejects", async () => {
     const result = await tool(
       "update",

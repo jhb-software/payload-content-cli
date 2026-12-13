@@ -514,6 +514,102 @@ describe.skipIf(!hasRemoteEnv)("integration", () => {
       expect(result.remoteModified).not.toContain(`collections/posts/${postId}_de.json`);
       expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
     });
+
+    it("doesn't let a sibling locale file undo a pushed change to a field the locales share", async () => {
+      const en = await readJson(file("en"));
+      en.status = en.status === "published" ? "draft" : "published";
+      await fs.writeFile(file("en"), JSON.stringify(en, null, 2) + "\n");
+      await push(config, { files: [file("en")] });
+      await edit("de");
+
+      const result = await push(config, { files: [file("de")] });
+
+      expect(result.conflicts).toBe(1);
+      const remote = await new PayloadClient(config).getDoc("posts", postId, { locale: "de" });
+      expect(remote.status).toBe(en.status);
+    });
+  });
+
+  describe("draft locale round trip", () => {
+    let postId: string;
+    const file = (locale: string) =>
+      path.join(CONTENT_DIR, "collections", "posts", `${postId}_${locale}.json`);
+
+    beforeAll(async () => {
+      const client = new PayloadClient(config);
+      const slug = `draft-round-trip-${Date.now()}`;
+      const post = await client.createDoc(
+        "posts",
+        { title: "Title", slug, _status: "published" },
+        { locale: "en" },
+      );
+      postId = post.id as string;
+      await client.updateDoc("posts", postId, { title: "Titel", slug }, { locale: "de" });
+    });
+
+    afterAll(async () => {
+      await new PayloadClient(config).deleteDoc("posts", postId);
+    });
+
+    async function pullAndDraftPushEn(
+      pullDraft: boolean,
+      change = (en: Record<string, unknown>) => {
+        en.excerpt = `en ${Date.now()}`;
+      },
+    ) {
+      await new PayloadClient(config).updateDoc(
+        "posts",
+        postId,
+        { _status: "published" },
+        { locale: "en" },
+      );
+      await cleanup();
+      await pull(config, {
+        collections: ["posts"],
+        locales: ["en", "de"],
+        where: { id: { equals: postId } },
+        draft: pullDraft,
+      });
+      const en = await readJson(file("en"));
+      change(en);
+      await fs.writeFile(file("en"), JSON.stringify(en, null, 2) + "\n");
+      await push(config, { files: [file("en")], draft: true });
+      return en;
+    }
+
+    it("keeps a sibling pulled as published in sync after a draft push of a localized edit", async () => {
+      await pullAndDraftPushEn(false);
+
+      const result = await diff(config);
+
+      expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
+    });
+
+    it("doesn't let a sibling pulled as published undo a draft push to a shared field", async () => {
+      const en = await pullAndDraftPushEn(false, (doc) => {
+        doc.status = doc.status === "published" ? "draft" : "published";
+      });
+      const de = await readJson(file("de"));
+      de.excerpt = `de ${Date.now()}`;
+      await fs.writeFile(file("de"), JSON.stringify(de, null, 2) + "\n");
+
+      const result = await push(config, { files: [file("de")], draft: true });
+
+      expect(result.conflicts).toBe(1);
+      const remote = await new PayloadClient(config).getDoc("posts", postId, {
+        locale: "de",
+        draft: true,
+      });
+      expect(remote.status).toBe(en.status);
+    });
+
+    it("keeps a sibling pulled as a draft in sync after a draft push of a localized edit", async () => {
+      await pullAndDraftPushEn(true);
+
+      const result = await diff(config);
+
+      expect(result.unchanged).toContain(`collections/posts/${postId}_de.json`);
+    });
   });
 
   describe("untranslated locale round trip", () => {

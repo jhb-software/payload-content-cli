@@ -21,7 +21,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 - feat: `find` takes a path or a list of paths, answering with their values keyed by path, and `text` to search rich text. A field a locale has no value for reads as `null`, and a path naming a missing field lists the fields that do exist.
 - feat: `getEntitySchema` answers a field tree and takes `path`, a dot path or a list of them, to prune it to those fields. The trees spell out conditions (`[when layout.type = grid]`, `[when /a = x]`, `[when a has x]`), `admin.custom.requiredWhen` rules (`[required when …]`), rows shared by all locales, localized named tabs, inline blocks, the fields an app adds to links, and the hidden read-only fields an app maintains.
 - feat: `getBlockSchema` suggests the slug meant for an unknown one (`CodeBlock` → `code`, `Did you mean "hero"?`) and otherwise lists the valid slugs and where a field's own are.
-- feat: `update` adds a `note` when its `where` matches no document the caller may update.
+- feat: `update` adds a `note` when its `where` matches no document the caller may update, and refuses a `where` without a condition (`{}`, `{"and":[]}`, `{"title":{}}`), which would update every document.
 - feat: `create`, `update` and `updateRichText` take rich text as nodes, shorthand included, or `{root: {children}}`, and refuse what Payload would save broken or lose: values that aren't rich text, blocks or nodes the editor doesn't take (also on drafts), links to missing documents, relationship values the field can't store, data that leaves out stored array or blocks rows or a bulk update that writes rows (unless `replaceRows: true`), and publishing over a newer draft in bulk (unless `overwriteDraft: true`). Refusals name the field path and locale.
 - feat: `./mcp` exports `renderSchemaTree`, `SCHEMA_TREE_LEGEND`, `jsonResult`, `textResult`, `errorResult(message, details?)`, `parseTarget` and `openTarget` for an app's own tools. `McpTool` annotations accept `openWorldHint`, and the content tools set it to `false`.
 
@@ -44,7 +44,7 @@ Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.
 - fix: `set` refuses shorthand that would drop links, formatting or inline nodes, pointing to the text node's `text` instead.
 - fix: rich-text shorthand refuses `items` on nodes other than `ul`/`ol`, keeps `children` and `start` on lists, takes `text` on nested elements like `listitem`, and numbers list items so the list publishes.
 - fix: after `pull --draft`, `diff` and `push` compare against the latest draft, so an unpublished draft no longer shows a false conflict, and `push --dry-run` reports the conflicts a real push would hit.
-- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, and edits to several locales of one document push in one run.
+- fix: pushing one locale of a document no longer makes its other locale files look changed remotely, unless the push changed a field the locales share, and edits to several locales of one document push in one run.
 - fix: `discover` names the right package for the plugin import.
 - fix: require zod 4.6.7 or later, which fixes a memory exhaustion advisory.
 

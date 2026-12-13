@@ -298,6 +298,11 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         if (target.kind === "collection" && (id === undefined) === (where === undefined)) {
           return errorResult("Pass either id or where.");
         }
+        if (target.kind === "collection" && where && !hasCondition(where)) {
+          return errorResult(
+            'Refused: this where has no condition, so it matches every document. Name the documents to change, or pass {"id":{"exists":true}} to change them all.',
+          );
+        }
 
         const draft = parsed.draft ?? true;
         const drafts = hasDrafts(config);
@@ -389,4 +394,17 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
       }
     },
   };
+}
+
+/**
+ * Whether a where holds a condition. One without, like `{}`, `{and: []}` or
+ * `{title: {}}`, matches every document in Payload.
+ */
+function hasCondition(where: unknown): boolean {
+  if (typeof where !== "object" || where === null) return false;
+  return Object.entries(where).some(([key, value]) => {
+    if (typeof value !== "object" || value === null) return false;
+    if (key === "and" || key === "or") return Object.values(value).some(hasCondition);
+    return Object.keys(value).length > 0;
+  });
 }

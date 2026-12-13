@@ -298,6 +298,11 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         if (target.kind === "collection" && (id === undefined) === (where === undefined)) {
           return errorResult("Pass either id or where.");
         }
+        if (where && matchesEverything(where)) {
+          return errorResult(
+            'Refused: an empty where matches every document. Name the documents to change, or pass {"id":{"exists":true}} to change them all.',
+          );
+        }
 
         const draft = parsed.draft ?? true;
         const drafts = hasDrafts(config);
@@ -389,4 +394,17 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
       }
     },
   };
+}
+
+/** A where with no condition in it, like `{}` or `{and: []}`, which Payload treats as matching every document. */
+function matchesEverything(where: Where): boolean {
+  return Object.entries(where).every(
+    ([key, value]) =>
+      (key === "and" || key === "or") &&
+      Array.isArray(value) &&
+      value.every(
+        (clause) =>
+          typeof clause === "object" && clause !== null && matchesEverything(clause as Where),
+      ),
+  );
 }

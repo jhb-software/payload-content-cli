@@ -10,7 +10,7 @@ overrides:
   dompurify: "^3.4.13"
   postcss: "^8.5.23"
   uuid: "^11.1.1"
-  mongoose: "^8.24.1"
+  mongoose: "^9.13.6"
   mongodb: "^7.9.0"
   bson: "^7.0.0"
   "immutable@4": "^4.3.9"
@@ -23,3 +23,9 @@ overrides:
   "esbuild@0.18": "^0.28.1"
   "esbuild@0.25": "^0.28.1"
   "happy-dom": "^21.0.4"
+peerDependencyRules:
+  allowedVersions:
+    # 0.8.0 pins react exactly to 19.2.6, Payload >=3.94 needs ~19.2.9 || ^19.3.1.
+    # The 0.9 beta already widens it to ^19.2.0. Example-only dependency.
+    "@jhb.software/payload-pages-plugin>react": "^19.2.6"
+    "@jhb.software/payload-pages-plugin>react-dom": "^19.2.6"

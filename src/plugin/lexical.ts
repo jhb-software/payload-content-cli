@@ -98,7 +98,7 @@ const UI_FEATURE_KEYS = new Set([
 ]);
 
 // Text format mark feature keys → the Lexical format-bit name used in docs.
-const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
+export const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
   bold: "bold",
   italic: "italic",
   underline: "underline",
@@ -109,7 +109,7 @@ const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
 };
 
 // List feature keys → the `listType` value an agent sets on a `list` node.
-const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = {
+export const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = {
   orderedList: "number",
   unorderedList: "bullet",
   checklist: "check",
@@ -249,6 +249,12 @@ function normalizeLexicalFeatures(editor: any): NormalizedFeature[] | undefined 
   }
 
   return undefined;
+}
+
+/** The keys of a Lexical editor's features, or `undefined` when the editor isn't Lexical. */
+export function lexicalFeatureKeys(editor: unknown): Set<string> | undefined {
+  const features = normalizeLexicalFeatures(editor);
+  return features && new Set(features.map((feature) => feature.key));
 }
 
 /**

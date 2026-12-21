@@ -35,6 +35,17 @@ export function rowFields(
   return fieldBlocks(field, configBlocks).find((block) => block.slug === blockType)?.fields ?? [];
 }
 
+/**
+ * Where a visited value sits: `locale` is the locale it holds in a
+ * `locale: "all"` write (`undefined` otherwise, or for a value all locales
+ * share), and `fieldPath` its path without that locale, as Payload names the
+ * field in a validation error.
+ */
+export interface DataFieldPlace {
+  locale?: string;
+  fieldPath: string;
+}
+
 /** What `eachDataField` hands `visit`: the field's value is `holder[key]`. */
 export type DataFieldVisit = (
   field: FieldAffectingData,
@@ -42,6 +53,7 @@ export type DataFieldVisit = (
   key: string,
   path: string,
   top: string,
+  place: DataFieldPlace,
 ) => void;
 
 /**
@@ -51,11 +63,12 @@ export type DataFieldVisit = (
  *
  * `allLocales`: `data` is written with `locale: "all"`, so a localized field
  * holds one value per locale (`{ en: …, de: … }`). Each is visited on its own,
- * with the locale in its path (`body.de`). Fields inside a localized one hold a
- * single value, as Payload localizes a field only once.
+ * with the locale in its path where `data` has it (`body.de`, or
+ * `aside.de.body` inside a localized group). Fields inside a localized one hold
+ * a single value, as Payload localizes a field only once.
  *
- * `path` and `top` place `data` inside a larger value, such as a block node's
- * fields inside rich text.
+ * `path`, `top`, `fieldPath` and `locale` place `data` inside a larger value,
+ * such as a block node's fields inside rich text.
  */
 export function eachDataField(
   fields: Field[],
@@ -66,10 +79,19 @@ export function eachDataField(
     allLocales = false,
     path = "",
     top,
-  }: { allLocales?: boolean; path?: string; top?: string } = {},
+    fieldPath = path,
+    locale,
+  }: {
+    allLocales?: boolean;
+    path?: string;
+    top?: string;
+    fieldPath?: string;
+    locale?: string;
+  } = {},
 ): void {
   // `keyed`: localized values below are keyed by locale (a `locale: "all"` write
-  // outside any localized field).
+  // outside any localized field). `at`: the path without locales, and the locale.
+  type At = { fieldPath: string; locale?: string };
   const visitValue = (
     field: FieldAffectingData,
     holder: Data,
@@ -77,15 +99,19 @@ export function eachDataField(
     path: string,
     top: string,
     keyed: boolean,
+    at: At,
   ) => {
-    visit(field, holder, key, path, top);
+    visit(field, holder, key, path, top, at);
     const own = holder[key];
     if (field.type === "group" && isObject(own)) {
-      into(field.fields, own, `${path}.`, top, keyed);
+      into(field.fields, own, `${path}.`, top, keyed, { ...at, fieldPath: `${at.fieldPath}.` });
     } else if ((field.type === "array" || field.type === "blocks") && Array.isArray(own)) {
       own.forEach((row, index) => {
         if (!isObject(row)) return;
-        into(rowFields(field, configBlocks, row.blockType), row, `${path}.${index}.`, top, keyed);
+        into(rowFields(field, configBlocks, row.blockType), row, `${path}.${index}.`, top, keyed, {
+          ...at,
+          fieldPath: `${at.fieldPath}.${index}.`,
+        });
       });
     }
   };
@@ -95,16 +121,20 @@ export function eachDataField(
     path: string,
     top: string | undefined,
     keyed: boolean,
+    at: At,
   ) => {
     for (const field of fields) {
       if (field.type === "tabs") {
         for (const tab of field.tabs) {
           const value = tabHasName(tab) ? data[tab.name] : undefined;
-          if (!tabHasName(tab)) into(tab.fields, data, path, top, keyed);
+          if (!tabHasName(tab)) into(tab.fields, data, path, top, keyed, at);
           else if (keyed && tab.localized && isObject(value)) {
             for (const [locale, values] of Object.entries(value)) {
               if (isObject(values)) {
-                into(tab.fields, values, `${path}${tab.name}.${locale}.`, top ?? tab.name, false);
+                into(tab.fields, values, `${path}${tab.name}.${locale}.`, top ?? tab.name, false, {
+                  fieldPath: `${at.fieldPath}${tab.name}.`,
+                  locale,
+                });
               }
             }
           } else if (isObject(value)) {
@@ -114,29 +144,37 @@ export function eachDataField(
               `${path}${tab.name}.`,
               top ?? tab.name,
               keyed && !tab.localized,
+              { ...at, fieldPath: `${at.fieldPath}${tab.name}.` },
             );
           }
         }
         continue;
       }
       if (!fieldAffectsData(field)) {
-        if ("fields" in field) into(field.fields, data, path, top, keyed);
+        if ("fields" in field) into(field.fields, data, path, top, keyed, at);
         continue;
       }
       if (!(field.name in data)) continue;
       const here = `${path}${field.name}`;
+      const fieldHere = `${at.fieldPath}${field.name}`;
       const key = top ?? field.name;
       const byLocale = data[field.name];
       if (keyed && field.localized && isObject(byLocale)) {
         for (const locale of Object.keys(byLocale)) {
-          visitValue(field, byLocale, locale, `${here}.${locale}`, key, false);
+          visitValue(field, byLocale, locale, `${here}.${locale}`, key, false, {
+            fieldPath: fieldHere,
+            locale,
+          });
         }
       } else {
-        visitValue(field, data, field.name, here, key, keyed && !field.localized);
+        visitValue(field, data, field.name, here, key, keyed && !field.localized, {
+          ...at,
+          fieldPath: fieldHere,
+        });
       }
     }
   };
-  into(fields, data, path, top, allLocales);
+  into(fields, data, path, top, allLocales, { fieldPath, locale });
 }
 
 type Mode = "include" | "exclude";

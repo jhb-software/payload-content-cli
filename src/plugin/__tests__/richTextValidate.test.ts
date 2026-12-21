@@ -8,7 +8,9 @@
 
 import {
   BlocksFeature,
+  BoldFeature,
   FixedToolbarFeature,
+  ItalicFeature,
   HeadingFeature,
   LinkFeature,
   ParagraphFeature,
@@ -52,11 +54,42 @@ const editor = lexicalEditor({
   ],
 });
 
+/** Paragraphs with bold and italic text and bullet lists, nothing else. */
+const inline = lexicalEditor({
+  features: [ParagraphFeature(), BoldFeature(), ItalicFeature(), UnorderedListFeature()],
+});
+
+/** Blocks referenced by slug, from the config's `blocks`. */
+const configBlocks = [
+  {
+    slug: "note",
+    fields: [
+      { name: "title", type: "text" as const, required: true },
+      { name: "body", type: "richText" as const, editor: narrow },
+    ],
+  },
+  { slug: "other", fields: [{ name: "text", type: "text" as const }] },
+  {
+    slug: "quote",
+    fields: [{ name: "body", type: "richText" as const, localized: true, editor: narrow }],
+  },
+];
+
+/** A code sample block with a required field, as a site's posts embed it in localized rich text. */
+const codeBlock = {
+  slug: "code",
+  fields: [
+    { name: "code", type: "code" as const, required: true },
+    { name: "caption", type: "text" as const, localized: true },
+  ],
+};
+
 let payload: Payload;
 
 beforeAll(async () => {
   payload = await boot("richTextValidate", {
     localization: { locales: ["en", "de"], defaultLocale: "en" },
+    blocks: configBlocks,
     collections: [
       {
         slug: "media",
@@ -85,6 +118,44 @@ beforeAll(async () => {
             ],
           },
           { name: "plain", type: "richText", editor: narrow },
+          { name: "intro", type: "richText", localized: true, editor },
+          {
+            name: "withBlocks",
+            type: "richText",
+            editor: lexicalEditor({
+              features: [
+                ParagraphFeature(),
+                BlocksFeature({
+                  blocks: ["note"],
+                  inlineBlocks: [
+                    {
+                      slug: "mention",
+                      fields: [{ name: "body", type: "richText", editor: narrow }],
+                    },
+                  ],
+                }),
+              ],
+            }),
+          },
+          { name: "refs", type: "blocks", blocks: [], blockReferences: ["quote"] },
+          {
+            name: "aside",
+            type: "group",
+            localized: true,
+            fields: [{ name: "refs", type: "blocks", blocks: [], blockReferences: ["quote"] }],
+          },
+          {
+            name: "article",
+            type: "richText",
+            localized: true,
+            editor: lexicalEditor({
+              features: ({ defaultFeatures }) => [
+                ...defaultFeatures,
+                BlocksFeature({ blocks: [codeBlock] }),
+              ],
+            }),
+          },
+          { name: "formatted", type: "richText", editor: inline },
         ],
       },
     ],
@@ -123,7 +194,7 @@ const refusal = (promise: Promise<unknown>) =>
   );
 
 /** A page stored with `content` as full Lexical, unchecked, as data saved before the check was on. */
-async function legacyPage(content: unknown) {
+async function legacyPage(content: unknown): Promise<any> {
   return payload.create({
     ...write,
     data: { title: "old", content: toRichText(content, "content") },
@@ -221,7 +292,7 @@ describe("richTextWritePlugin({ validate: true })", () => {
         data: { content: { en: tree(heading("h1", "EN")), de: tree(paragraph("DE")) } },
       }),
     );
-    expect(message).toContain("content.en.0: heading node failed to validate");
+    expect(message).toContain("content.en.0 (locale en): heading node failed to validate");
     expect(message).not.toContain("content.de");
   });
 
@@ -263,7 +334,7 @@ describe("richTextWritePlugin({ validate: true })", () => {
         },
       }),
     );
-    expect(message).toContain("sections.0.body.de.0: heading node failed to validate");
+    expect(message).toContain("sections.0.body.de.0 (locale de): heading node failed to validate");
   });
 
   it("stores a block row missing a required field when its rich text is valid", async () => {
@@ -430,5 +501,261 @@ describe("richTextWritePlugin({ validate: true })", () => {
   it("leaves a write skip answers true for unchecked", async () => {
     const doc: any = await legacyPage(tree({ type: "nonsense", version: 1 }));
     expect(doc.content.root.children[0].type).toBe("nonsense");
+  });
+
+  describe("blocks in rich text", () => {
+    const block = (fields: unknown) => ({ type: "block", fields });
+
+    it("stores a block missing its required fields", async () => {
+      const doc: any = await payload.create({
+        ...write,
+        data: { withBlocks: tree(block({ blockType: "note", body: tree(paragraph("Hi")) })) },
+      });
+      expect(doc.withBlocks.root.children[0].fields.blockType).toBe("note");
+    });
+
+    it("refuses rich text in a block's fields that its editor doesn't take", async () => {
+      const message = await refusal(
+        payload.create({
+          ...write,
+          data: { withBlocks: tree(block({ blockType: "note", body: tree(heading("h9", "x")) })) },
+        }),
+      );
+      expect(message).toContain("withBlocks.0.fields.body.0: heading node failed to validate");
+    });
+
+    it("refuses a block the config doesn't have", async () => {
+      const message = await refusal(
+        payload.create({
+          ...write,
+          data: { withBlocks: tree(paragraph("ok"), block({ blockType: "doesNotExist" })) },
+        }),
+      );
+      expect(message).toContain(
+        'withBlocks.1: block "doesNotExist" is not enabled in this rich text field.',
+      );
+    });
+
+    it("refuses a block the config has but this field doesn't enable", async () => {
+      const message = await refusal(
+        payload.create({ ...write, data: { withBlocks: tree(block({ blockType: "other" })) } }),
+      );
+      expect(message).toContain('withBlocks.0: block "other" is not enabled');
+    });
+
+    it("refuses a block without fields, naming the node", async () => {
+      // The conversion refuses it before the check runs, saying what it lacks.
+      const message = await refusal(
+        payload.create({ ...write, data: { withBlocks: tree({ type: "block", version: 2 }) } }),
+      );
+      expect(message).toContain('withBlocks.0: A block node needs "fields"');
+    });
+
+    it("stores a block this field no longer enables when it is sent back unchanged", async () => {
+      const { id } = await payload.create({
+        ...write,
+        data: { withBlocks: toRichText([block({ blockType: "other", text: "old" })], "x") },
+        context: { legacy: true },
+      });
+      const stored: any = await payload.findByID({ ...write, id });
+      const doc: any = await payload.update({
+        ...write,
+        id,
+        data: {
+          title: "new",
+          withBlocks: tree(...stored.withBlocks.root.children, paragraph("New")),
+        },
+      });
+      expect(doc.withBlocks.root.children.map((node: any) => node.type)).toEqual([
+        "block",
+        "paragraph",
+      ]);
+    });
+
+    it("refuses rich text in an inline block's fields that its editor doesn't take", async () => {
+      const message = await refusal(
+        payload.create({
+          ...write,
+          data: {
+            withBlocks: tree({
+              type: "paragraph",
+              children: [
+                {
+                  type: "inlineBlock",
+                  fields: { blockType: "mention", body: tree(heading("h1", "x")) },
+                },
+              ],
+            }),
+          },
+        }),
+      );
+      expect(message).toContain(
+        "withBlocks.0.children.0.fields.body.0: heading node failed to validate",
+      );
+    });
+
+    it("stores an embedded code block missing its required code in every locale", async () => {
+      const { id } = await payload.create({ ...write, data: { title: "x" } });
+      const code = (caption: string) => tree(block({ blockType: "code", caption }));
+      await payload.update({
+        ...write,
+        id,
+        locale: "all",
+        data: { article: { en: code("Example"), de: code("Beispiel") } },
+      });
+      const de: any = await payload.findByID({ ...write, id, locale: "de" });
+      expect(de.article.root.children[0].fields).toMatchObject({
+        blockType: "code",
+        caption: "Beispiel",
+      });
+
+      const message = await refusal(
+        payload.update({
+          ...write,
+          id,
+          locale: "all",
+          data: { article: { en: code("Example"), de: tree(block({ blockType: "note" })) } },
+        }),
+      );
+      expect(message).toContain('article.de.0 (locale de): block "note" is not enabled');
+    });
+  });
+
+  describe("rich text in referenced blocks, written in every locale", () => {
+    it("names the locale of a localized field in a referenced block", async () => {
+      const { id } = await payload.create({ ...write, data: { title: "x" } });
+      const message = await refusal(
+        payload.update({
+          ...write,
+          id,
+          locale: "all",
+          data: {
+            refs: [
+              {
+                blockType: "quote",
+                body: { en: tree(paragraph("ok")), de: tree(heading("h1", "x")) },
+              },
+            ],
+          },
+        }),
+      );
+      expect(message).toContain("refs.0.body.de.0 (locale de): heading node failed to validate");
+    });
+
+    it("puts the locale where the data has it, under a localized parent", async () => {
+      const { id } = await payload.create({ ...write, data: { title: "x" } });
+      const error: any = await payload
+        .update({
+          ...write,
+          id,
+          locale: "all",
+          data: {
+            aside: {
+              en: { refs: [{ blockType: "quote", body: tree(paragraph("ok")) }] },
+              de: { refs: [{ blockType: "quote", body: tree(heading("h1", "x")) }] },
+            },
+          },
+        })
+        .catch((err: unknown) => err);
+      expect(error.message).toContain(
+        "aside.de.refs.0.body.0 (locale de): heading node failed to validate",
+      );
+      // The field as Payload names it, without the locale, as the admin matches errors to fields.
+      expect(error.data.errors.map((e: any) => e.path)).toEqual(["aside.refs.0.body"]);
+    });
+
+    it("writes without warnings in the log or the console", async () => {
+      const { id } = await payload.create({ ...write, data: { title: "x" } });
+      const warnings: unknown[] = [];
+      const logger = payload.logger as any;
+      const original = { warn: logger.warn, error: logger.error, console: console.warn };
+      logger.warn = logger.error = console.warn = (...args: unknown[]) => warnings.push(args);
+      try {
+        await payload.update({
+          ...write,
+          id,
+          locale: "all",
+          data: {
+            plain: tree(paragraph("shared")),
+            content: { en: tree(paragraph("EN")), de: tree(paragraph("DE")) },
+            aside: {
+              en: { refs: [{ blockType: "quote", body: tree(paragraph("en")) }] },
+              de: { refs: [{ blockType: "quote", body: tree(paragraph("de")) }] },
+            },
+          },
+        });
+      } finally {
+        Object.assign(logger, { warn: original.warn, error: original.error });
+        console.warn = original.console;
+      }
+      expect(warnings).toEqual([]);
+    });
+  });
+
+  describe("stored nodes are matched by field and locale", () => {
+    it("refuses an invalid node stored in another field", async () => {
+      const old = toRichText([heading("h1", "Old")], "intro");
+      const { id } = await payload.create({
+        ...write,
+        data: { title: "x", intro: old },
+        context: { legacy: true },
+      });
+      const stored: any = await payload.findByID({ ...write, id });
+      const message = await refusal(
+        payload.update({ ...write, id, data: { content: stored.intro } }),
+      );
+      expect(message).toContain("content.0: heading node failed to validate");
+    });
+
+    it("refuses an invalid node stored in another locale of the same field", async () => {
+      const { id } = await legacyPage([heading("h1", "Old")]);
+      const stored: any = await payload.findByID({ ...write, id, locale: "en" });
+      const message = await refusal(
+        payload.update({
+          ...write,
+          id,
+          locale: "all",
+          data: { content: { en: stored.content, de: stored.content } },
+        }),
+      );
+      expect(message).toContain("content.de.0 (locale de): heading node failed to validate");
+      expect(message).not.toContain("content.en");
+    });
+  });
+
+  describe("text formats and list types", () => {
+    const styled = (format: number) =>
+      tree({ type: "paragraph", children: [{ type: "text", text: "x", format }] });
+
+    it("stores text in formats the editor enables", async () => {
+      const doc: any = await payload.create({ ...write, data: { formatted: styled(1 | 2) } });
+      expect(doc.formatted.root.children[0].children[0].format).toBe(3);
+    });
+
+    it("refuses a text format the editor doesn't enable, naming it", async () => {
+      const message = await refusal(
+        payload.create({ ...write, data: { formatted: styled(1 | 16) } }),
+      );
+      expect(message).toContain(
+        "formatted.0.children.0: text format code is not enabled in this rich text field.",
+      );
+    });
+
+    it("refuses a list type the editor doesn't enable", async () => {
+      const list = (listType: string, tag: string) =>
+        tree({
+          type: "list",
+          listType,
+          tag,
+          children: [{ type: "listitem", children: [text("one")] }],
+        });
+      await payload.create({ ...write, data: { formatted: list("bullet", "ul") } });
+      const message = await refusal(
+        payload.create({ ...write, data: { formatted: list("number", "ol") } }),
+      );
+      expect(message).toContain(
+        'formatted.0: list type "number" is not enabled in this rich text field.',
+      );
+    });
   });
 });

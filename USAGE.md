@@ -321,10 +321,10 @@ export default buildConfig({ plugins: [richTextWritePlugin({ validate: true })] 
 ```
 
 - It runs in `beforeValidate`, which Payload runs on drafts too, as the last hook there, so after the conversion and after your own `beforeValidate` hooks.
-- A node type the editor doesn't register is refused: `content.0: node type "nonsense" is not enabled in this rich text field.` Every other node runs the editor's own node validations, as a publish does: `content.0: heading node failed to validate: Heading tag must be one of h2, h3, …`.
-- Blocks and inline blocks aren't validated as a whole, which would hold a draft to their required fields. The rich text in their fields is checked against its own editor.
-- In a `locale: "all"` write each locale is checked, and the path names it (`content.en.0`, `sections.0.body.de.0`).
-- Stored content stays editable: a node the document already holds unchanged is skipped with all it contains, whatever the order of its keys. A new or changed node is checked.
+- A node type the editor doesn't register is refused: `content.0: node type "nonsense" is not enabled in this rich text field.` So are a text format or list type its features don't enable (`text format code is not enabled …`, `list type "number" is not enabled …`) and a block or inline block it doesn't enable (`block "other" is not enabled …`). Every other node runs the editor's own node validations, as a publish does: `content.0: heading node failed to validate: Heading tag must be one of h2, h3, …`.
+- The fields of blocks and inline blocks aren't validated, which would hold a draft to their required fields. The rich text in them is checked against its own editor.
+- In a `locale: "all"` write each locale is checked. The message names the node by its path in the data, with the locale where the data has it, and names the locale again: `content.en.0 (locale en): …`, `sections.0.body.de.0 (locale de): …`, `aside.de.refs.0.body.0 (locale de): …` for a localized group. The error's `path` is the field without the locale (`aside.refs.0.body`), as Payload reports field errors and the admin matches them to fields; the admin writes one locale at a time, so its paths never hold one.
+- Stored content stays editable: a node the same field already holds unchanged in the same locale is skipped with all it contains, whatever the order of its keys or the row it is in, also a block the field no longer enables. The same node new in another field or locale is checked.
 - The write is refused with one `ValidationError`, with an entry for each rich-text value naming its first problem.
 - Fields with an editor other than Lexical are left alone.
 

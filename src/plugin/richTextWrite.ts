@@ -18,7 +18,7 @@ import type {
 import { isObject } from "../mcp/dataFields.js";
 import { hydrateRichText, RichTextWriteError } from "../mcp/richTextData.js";
 import { beforeOperationPlugin, refuseWrite, type WriteTarget } from "./hooks.js";
-import { storedNodes, validateRichText } from "./richTextValidate.js";
+import { validateRichText } from "./richTextValidate.js";
 
 /**
  * What `skip` is called with: the arguments of the hook running the step.
@@ -42,11 +42,12 @@ export interface RichTextWritePluginOptions {
   skip?: (args: RichTextWriteHookArgs) => boolean | Promise<boolean>;
   /**
    * Also check rich text against its field's editor on every write, drafts
-   * included, after converting it: node types the editor doesn't register, and
-   * nodes its own validations refuse (a heading size it lacks, a link without
-   * its fields). Blocks are not validated as a whole, so a draft may leave
-   * their required fields empty, but the rich text inside them is checked.
-   * Nodes the document already holds unchanged are left alone. Default `false`.
+   * included, after converting it: node types, text formats, list types and
+   * blocks the editor doesn't enable, and nodes its own validations refuse (a
+   * heading size it lacks, a link without its fields). The fields of blocks
+   * aren't validated, so a draft may leave required ones empty, but the rich
+   * text in them is checked. Nodes the same field already holds unchanged, in
+   * the same locale, are left alone. Default `false`.
    */
   validate?: boolean;
 }
@@ -89,7 +90,7 @@ async function check(
     data,
     configBlocks: (req.payload.config.blocks as Block[] | undefined) ?? [],
     allLocales: req.locale === "all",
-    stored: storedNodes(originalDoc),
+    originalDoc,
     options: {
       id: "collection" in target ? target.id : undefined,
       collectionSlug: "collection" in target ? target.collection : undefined,

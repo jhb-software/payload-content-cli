@@ -310,7 +310,23 @@ export default buildConfig({ plugins: [richTextWritePlugin()] });
 - Rich text may be written as a list of nodes or `{root: {children}}`, nodes as read or as shorthand (`{type: "p", text}`, `{type: "h2", text}`, `{type: "ul", items}`, …), at any depth, inside Lexical blocks and in every locale of a `locale: "all"` write.
 - A complete tree, as the admin panel sends it, is stored as sent. A value that isn't rich text is refused with its path (`sections.0.body`, `summary.de`, `content.2`).
 - It runs in `beforeOperation`, before your own hooks and Payload's access checks, on every collection and global, including those other plugins add. Stored values sent back unchanged are checked too.
-- `skip` leaves a write as sent, e.g. one copying stored documents: `richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })`.
+- `skip` leaves a write as sent and unchecked, e.g. one copying stored documents: `richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })`. It is called in each step with that hook's arguments, which all have `req`, `context`, `operation` and the written `data`, so it should answer the same for both.
+
+#### Check rich text against the editor
+
+Converting rich text doesn't make it valid: a draft can still hold a heading size or node type its editor lacks. Payload stores it, refuses it only at publish, and a node type the editor doesn't register isn't refused even then, but crashes the admin (`parseEditorState: type "…" not found`). `validate: true` checks every write against the field's editor, drafts included:
+
+```ts
+export default buildConfig({ plugins: [richTextWritePlugin({ validate: true })] });
+```
+
+- It runs in `beforeValidate`, which Payload runs on drafts too, as the last hook there, so after the conversion and after your own `beforeValidate` hooks.
+- A node type the editor doesn't register is refused: `content.0: node type "nonsense" is not enabled in this rich text field.` Every other node runs the editor's own node validations, as a publish does: `content.0: heading node failed to validate: Heading tag must be one of h2, h3, …`.
+- Blocks and inline blocks aren't validated as a whole, which would hold a draft to their required fields. The rich text in their fields is checked against its own editor.
+- In a `locale: "all"` write each locale is checked, and the path names it (`content.en.0`, `sections.0.body.de.0`).
+- Stored content stays editable: a node the document already holds unchanged is skipped with all it contains, whatever the order of its keys. A new or changed node is checked.
+- The write is refused with one `ValidationError`, with an entry for each rich-text value naming its first problem.
+- Fields with an editor other than Lexical are left alone.
 
 The CLI sends shorthand as is, so it needs the plugin on the server.
 

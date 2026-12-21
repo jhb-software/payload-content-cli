@@ -12,7 +12,7 @@ import { Posts } from "./collections/Posts";
 import { Pages } from "./collections/Pages";
 import { Categories } from "./collections/Categories";
 import { SiteSettings } from "./globals/SiteSettings";
-import { contentCliPlugin } from "../../src/plugin/index";
+import { contentCliPlugin, richTextWritePlugin } from "../../src/plugin/index";
 import { payloadPagesPlugin } from "@jhb.software/payload-pages-plugin";
 import { examplePluginEndpoints } from "./endpoints/example-plugin";
 
@@ -56,6 +56,7 @@ export default buildConfig({
   endpoints: examplePluginEndpoints,
   plugins: [
     contentCliPlugin(),
+    richTextWritePlugin({ validate: true }),
     payloadPagesPlugin({
       generatePageURL: ({ path }) =>
         path ? `http://localhost:3000${path}` : null,

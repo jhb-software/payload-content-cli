@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- feat: `richTextWritePlugin({ validate: true })` checks rich text against its field's editor on every write, drafts included, after converting it: node types the editor doesn't register and nodes its validations refuse are refused with their path (`content.en.0: heading node failed to validate: …`). Blocks aren't held to their required fields, and nodes the document already holds unchanged are left alone. `skip` covers this step too and gets the written `data` in both.
+
 ## 0.6.0
 
 Changes since 0.5.0. The `0.6.0-beta.*` prereleases are summed up here.

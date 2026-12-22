@@ -115,6 +115,9 @@ const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = 
   checklist: "check",
 };
 
+/** Lexical's own nodes, which every editor takes without a feature registering them. */
+export const CORE_NODE_TYPES = ["root", "text", "linebreak", "tab", "paragraph"];
+
 /**
  * Node `type` strings already surfaced by the typed projections above, plus the
  * core Lexical nodes that are always implied. Custom-feature node types matching
@@ -122,12 +125,7 @@ const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = 
  * are structural nodes an agent never authors directly).
  */
 const KNOWN_NODE_TYPES = new Set([
-  // core lexical structural nodes
-  "root",
-  "text",
-  "linebreak",
-  "tab",
-  "paragraph",
+  ...CORE_NODE_TYPES,
   // nodes covered by typed projections
   "heading",
   "quote",
@@ -192,7 +190,7 @@ function toProps(feature: any): Record<string, unknown> {
  * Returns `[]` for features that register no nodes (text-format marks, layout,
  * editor chrome) or shapes without resolved nodes (e.g. unit-test fixtures).
  */
-function nodeTypesOf(feature: any): string[] {
+export function nodeTypesOf(feature: any): string[] {
   const nodes = feature?.nodes;
   if (!Array.isArray(nodes)) return [];
   const types: string[] = [];

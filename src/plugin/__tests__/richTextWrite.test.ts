@@ -7,7 +7,7 @@
 import { BlocksFeature, lexicalEditor } from "@payloadcms/richtext-lexical";
 import type { Payload } from "payload";
 import { beforeAll, describe, expect, it } from "vitest";
-import { boot, open } from "../../mcp/__tests__/payload.js";
+import { boot, open, refusal } from "../../mcp/__tests__/payload.js";
 import { richTextWritePlugin } from "../index.js";
 
 const editor = lexicalEditor({
@@ -78,7 +78,10 @@ beforeAll(async () => {
         fields: [{ name: "message", type: "richText", editor: lexicalEditor() }],
       },
     ],
-    plugins: [richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })],
+    // Conversion only: the check against the editor has its own tests.
+    plugins: [
+      richTextWritePlugin({ validate: false, skip: ({ req }) => req.context?.copying === true }),
+    ],
   });
 });
 
@@ -87,12 +90,6 @@ const write = { collection: "articles" as const, draft: true, overrideAccess: fa
 /** The text of every paragraph and heading, so a test reads what was stored. */
 const texts = (richText: any): string[] =>
   richText.root.children.map((node: any) => node.children?.[0]?.text);
-
-const refusal = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: Error) => error.message,
-  );
 
 describe("richTextWritePlugin", () => {
   it("stores a draft written with shorthand in a block row as full Lexical", async () => {
@@ -237,7 +234,7 @@ describe("richTextWritePlugin", () => {
     expect(de.aside.body.root.children[0]).toMatchObject({ type: "paragraph", version: 1 });
   });
 
-  it("stores a complete tree with a custom node as sent, keeping the node's own text and items", async () => {
+  it("stores a node type the editor doesn't register as sent with validate: false", async () => {
     const faq = { type: "faq", version: 1, format: "", text: "FAQ", items: [{ q: "Why?" }] };
     const tree = {
       root: { type: "root", direction: "ltr", format: "", indent: 0, version: 1, children: [faq] },

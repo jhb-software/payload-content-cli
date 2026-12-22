@@ -2,9 +2,11 @@
 
 import type {
   CollectionBeforeOperationHook,
+  CollectionBeforeValidateHook,
   Config,
   Field,
   GlobalBeforeOperationHook,
+  GlobalBeforeValidateHook,
   PayloadRequest,
   Plugin,
 } from "payload";
@@ -15,10 +17,18 @@ import { ValidationError } from "payload";
  * hooks of each collection and global `applies` to (all, by default). It runs
  * after the app's other plugins (Payload's plugin `order`), so it covers the
  * collections they add and runs ahead of the hooks they add.
+ *
+ * `beforeValidate`, when given, goes last in the `beforeValidate` hooks, so it
+ * sees the data as the app's own hooks leave it. Payload runs that hook on
+ * drafts too, unlike field validation.
  */
 export function beforeOperationPlugin(hooks: {
   collection: CollectionBeforeOperationHook;
   global: GlobalBeforeOperationHook;
+  beforeValidate?: {
+    collection: CollectionBeforeValidateHook;
+    global: GlobalBeforeValidateHook;
+  };
   applies?: (
     config: Config,
     kind: "collection" | "global",
@@ -38,6 +48,12 @@ export function beforeOperationPlugin(hooks: {
               hooks: {
                 ...collection.hooks,
                 beforeOperation: [hooks.collection, ...(collection.hooks?.beforeOperation ?? [])],
+                ...(hooks.beforeValidate && {
+                  beforeValidate: [
+                    ...(collection.hooks?.beforeValidate ?? []),
+                    hooks.beforeValidate.collection,
+                  ],
+                }),
               },
             }
           : collection,
@@ -49,6 +65,12 @@ export function beforeOperationPlugin(hooks: {
               hooks: {
                 ...global.hooks,
                 beforeOperation: [hooks.global, ...(global.hooks?.beforeOperation ?? [])],
+                ...(hooks.beforeValidate && {
+                  beforeValidate: [
+                    ...(global.hooks?.beforeValidate ?? []),
+                    hooks.beforeValidate.global,
+                  ],
+                }),
               },
             }
           : global,

@@ -12,7 +12,7 @@ import { eachDataField, isObject, resolveBlocks, type DataFieldVisit } from "./d
 
 type Data = Record<string, unknown>;
 
-type RichTextField = Extract<FieldAffectingData, { type: "richText" }>;
+export type RichTextField = Extract<FieldAffectingData, { type: "richText" }>;
 
 /** A rich-text value that can't be stored, and the path of the field holding it. */
 export class RichTextWriteError extends Error {
@@ -38,7 +38,7 @@ export interface HydrateOptions {
  * The blocks a rich-text field's editor allows, by node type, or `undefined`
  * when its editor isn't Lexical.
  */
-function editorBlocks(field: RichTextField, configBlocks: Block[]) {
+export function editorBlocks(field: RichTextField, configBlocks: Block[]) {
   const props = lexicalFeatureProps(field.editor, "blocks");
   if (!props) return undefined;
   return {

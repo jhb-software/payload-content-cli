@@ -299,7 +299,7 @@ const healthTool: McpTool = {
 
 ### Store rich text as Lexical on every write
 
-Payload saves a draft without validating it, so rich text written in any shape but full Lexical is stored as sent, and the editor can't open it. `richTextWritePlugin` converts every rich-text value a create or update writes, as the MCP tools do:
+Payload saves a draft without validating it, so rich text written in any shape but full Lexical is stored as sent, and the editor can't open it. `richTextWritePlugin` converts every rich-text value a create or update writes, as the MCP tools do, and checks it against the field's editor:
 
 ```ts
 import { richTextWritePlugin } from "@jhb.software/payload-content-cli/plugin";
@@ -310,7 +310,23 @@ export default buildConfig({ plugins: [richTextWritePlugin()] });
 - Rich text may be written as a list of nodes or `{root: {children}}`, nodes as read or as shorthand (`{type: "p", text}`, `{type: "h2", text}`, `{type: "ul", items}`, …), at any depth, inside Lexical blocks and in every locale of a `locale: "all"` write.
 - A complete tree, as the admin panel sends it, is stored as sent. A value that isn't rich text is refused with its path (`sections.0.body`, `summary.de`, `content.2`).
 - It runs in `beforeOperation`, before your own hooks and Payload's access checks, on every collection and global, including those other plugins add. Stored values sent back unchanged are checked too.
-- `skip` leaves a write as sent, e.g. one copying stored documents: `richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })`.
+- `skip` leaves a write as sent and unchecked, e.g. one copying stored documents or moving them to the trash: `richTextWritePlugin({ skip: ({ req, data }) => req.context?.copying === true || "deletedAt" in data })`. It is asked once per step with `{ step, req, operation, data, collection, global }`, where `step` is `"convert"` or `"validate"`, so it should answer the same for both.
+
+#### Check rich text against the editor
+
+Converting rich text doesn't make it valid: a draft can still hold a heading size or node type its editor lacks. Payload stores it, refuses it only at publish, and a node type the editor doesn't register isn't refused even then, but crashes the admin (`parseEditorState: type "…" not found`). So the plugin checks every write against the field's editor, drafts included. `validate: false` turns the check off and only converts:
+
+```ts
+export default buildConfig({ plugins: [richTextWritePlugin({ validate: false })] });
+```
+
+- It runs in `beforeValidate`, which Payload runs on drafts too, as the last hook there, so after the conversion and after your own `beforeValidate` hooks.
+- A node type the editor doesn't register is refused: `content.0: node type "nonsense" is not enabled in this rich text field.` So are a text format or list type its features don't enable (`text format code is not enabled …`, `list type "number" is not enabled …`) and a block or inline block it doesn't enable (`block "other" is not enabled …`). Every other node runs the editor's own node validations, as a publish does: `content.0: heading node failed to validate: Heading tag must be one of h2, h3, …`.
+- The fields of blocks, inline blocks, links and uploads aren't validated, which would hold a draft to their required fields. The rich text in them is checked against its own editor.
+- In a `locale: "all"` write each locale is checked. The message names the node by its path in the data, with the locale where the data has it, and names the locale again: `content.en.0 (locale en): …`, `sections.0.body.de.0 (locale de): …`, `aside.de.refs.0.body.0 (locale de): …` for a localized group. The error's `path` is the field without the locale (`aside.refs.0.body`), as Payload reports field errors and the admin matches them to fields; the admin writes one locale at a time, so its paths never hold one.
+- Stored content stays editable: a node the same field already holds unchanged in the same locale is skipped with all it contains, whatever the order of its keys or the row it is in, also a block the field no longer enables. Relationships read populated (a link's `doc` at depth 2) count as unchanged. The same node new in another field or locale, or moved into a block whose editor differs, is checked. Restoring a version isn't checked.
+- The write is refused with one `ValidationError`, with an entry for each rich-text value naming its first problem.
+- Fields with an editor other than Lexical are left alone.
 
 The CLI sends shorthand as is, so it needs the plugin on the server.
 

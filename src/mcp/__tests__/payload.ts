@@ -14,6 +14,13 @@ export const open = {
   delete: () => true,
 };
 
+/** The message a write is refused with, or `""` when it succeeds. */
+export const refusal = (promise: Promise<unknown>): Promise<string> =>
+  promise.then(
+    () => "",
+    (error: Error) => error.message,
+  );
+
 /** `key` keeps each test file's Payload apart in Payload's instance cache. */
 export function boot(key: string, config: Omit<Config, "db" | "secret">): Promise<Payload> {
   return getPayload({

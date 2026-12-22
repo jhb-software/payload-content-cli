@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- MCP `create` and `update` answer with the status that was saved, not the one asked for, which an app's hooks may change. `updateRichText` answers with it too. A draft saved over a published version adds a `note` that this version is still live, and a bulk update that changes nothing no longer answers with a `status`. The write's `afterChange` hooks now get `_status` in `doc` besides `id`.
+
 ## 0.7.0-beta.0
 
 ### Breaking

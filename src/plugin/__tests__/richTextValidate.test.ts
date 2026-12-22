@@ -1,5 +1,5 @@
 /**
- * With `validate: true`, rich text is checked against its field's editor on
+ * By default, rich text is checked against its field's editor on
  * every write, drafts included: node types the editor doesn't register and
  * nodes its own validations refuse are rejected, naming the node's path.
  * Payload itself validates rich text only on publish, and never checks the
@@ -181,8 +181,8 @@ beforeAll(async () => {
       },
     ],
     plugins: [
+      // No `validate` option: the check is on by default.
       richTextWritePlugin({
-        validate: true,
         skip: ({ req, data }) =>
           req.context?.legacy === true || (data as { title?: unknown })?.title === "unchecked",
       }),
@@ -210,7 +210,7 @@ async function legacyPage(content: unknown): Promise<any> {
   });
 }
 
-describe("richTextWritePlugin({ validate: true })", () => {
+describe("richTextWritePlugin, checking rich text by default", () => {
   it("stores a valid tree on a draft", async () => {
     const doc: any = await payload.create({
       ...write,

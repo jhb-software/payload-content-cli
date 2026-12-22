@@ -78,7 +78,10 @@ beforeAll(async () => {
         fields: [{ name: "message", type: "richText", editor: lexicalEditor() }],
       },
     ],
-    plugins: [richTextWritePlugin({ skip: ({ req }) => req.context?.copying === true })],
+    // Conversion only: the check against the editor has its own tests.
+    plugins: [
+      richTextWritePlugin({ validate: false, skip: ({ req }) => req.context?.copying === true }),
+    ],
   });
 });
 
@@ -231,7 +234,7 @@ describe("richTextWritePlugin", () => {
     expect(de.aside.body.root.children[0]).toMatchObject({ type: "paragraph", version: 1 });
   });
 
-  it("stores a complete tree with a custom node as sent, keeping the node's own text and items", async () => {
+  it("stores a node type the editor doesn't register as sent with validate: false", async () => {
     const faq = { type: "faq", version: 1, format: "", text: "FAQ", items: [{ q: "Why?" }] };
     const tree = {
       root: { type: "root", direction: "ltr", format: "", indent: 0, version: 1, children: [faq] },

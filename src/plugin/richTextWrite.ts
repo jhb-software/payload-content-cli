@@ -1,7 +1,7 @@
 /**
  * A Payload plugin that stores every rich-text write as full Lexical: REST,
- * the Local API, the CLI and the MCP tools alike, and with `validate` checks it
- * against the field's editor. Payload skips validation on a draft save, so
+ * the Local API, the CLI and the MCP tools alike, and checks it against the
+ * field's editor. Payload skips validation on a draft save, so
  * without it a draft can hold rich text the editor can't open.
  */
 
@@ -19,7 +19,7 @@ import { validateRichText } from "./richTextValidate.js";
 
 /** What `skip` is asked about: one step of one write. */
 export interface RichTextWriteHookArgs {
-  /** `convert` runs in `beforeOperation`, `validate` (with `validate: true`) in `beforeValidate`. */
+  /** `convert` runs in `beforeOperation`, `validate` (unless `validate: false`) in `beforeValidate`. */
   step: "convert" | "validate";
   req: PayloadRequest;
   operation: "create" | "update";
@@ -40,14 +40,14 @@ export interface RichTextWritePluginOptions {
    */
   skip?: (args: RichTextWriteHookArgs) => boolean | Promise<boolean>;
   /**
-   * Also check rich text against its field's editor on every write, drafts
+   * Check rich text against its field's editor on every write, drafts
    * included, after converting it: node types, text formats, list types and
    * blocks the editor doesn't enable, and nodes its own validations refuse (a
    * heading size it lacks, a link without its fields). The fields of blocks
    * aren't validated, so a draft may leave required ones empty, but the rich
    * text in them is checked. Nodes the same field already holds unchanged, in
    * the same locale, are left alone, and restoring a version isn't checked.
-   * Default `false`.
+   * Default `true`; `false` only converts.
    */
   validate?: boolean;
 }
@@ -131,31 +131,32 @@ async function storedGlobal(global: SanitizedGlobalConfig, req: PayloadRequest, 
  * site's own rich-text checks see Lexical. Covers the collections and globals
  * other plugins add, as it runs after them.
  *
- * With `validate: true`, it then checks the converted rich text against the
+ * Unless `validate: false`, it then checks the converted rich text against the
  * field's editor in `beforeValidate`, which Payload runs on drafts too, as the
  * last hook there. A problem is refused with a `ValidationError` naming the
  * node, e.g. `content.en.0: heading node failed to validate: …`.
  *
  * @example
  * ```ts
- * export default buildConfig({ plugins: [richTextWritePlugin({ validate: true })] })
+ * export default buildConfig({ plugins: [richTextWritePlugin()] })
  * ```
  */
 export function richTextWritePlugin(options: RichTextWritePluginOptions = {}): Plugin {
   return beforeOperationPlugin({
-    beforeValidate: options.validate
-      ? {
-          collection: async ({ collection, data, operation, originalDoc, req }) => {
-            await check(options, { collection, data, operation, originalDoc, req });
-            return data;
-          },
-          global: async ({ global, data, originalDoc, req }) => {
-            const stored = await storedGlobal(global, req, originalDoc);
-            await check(options, { global, data, operation: "update", originalDoc: stored, req });
-            return data;
-          },
-        }
-      : undefined,
+    beforeValidate:
+      options.validate !== false
+        ? {
+            collection: async ({ collection, data, operation, originalDoc, req }) => {
+              await check(options, { collection, data, operation, originalDoc, req });
+              return data;
+            },
+            global: async ({ global, data, originalDoc, req }) => {
+              const stored = await storedGlobal(global, req, originalDoc);
+              await check(options, { global, data, operation: "update", originalDoc: stored, req });
+              return data;
+            },
+          }
+        : undefined,
     collection: async ({ args, operation, collection, req }) => {
       if (operation === "create" || operation === "update") {
         const { data, id } = args as { data?: unknown; id?: number | string };

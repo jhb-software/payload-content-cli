@@ -299,7 +299,7 @@ const healthTool: McpTool = {
 
 ### Store rich text as Lexical on every write
 
-Payload saves a draft without validating it, so rich text written in any shape but full Lexical is stored as sent, and the editor can't open it. `richTextWritePlugin` converts every rich-text value a create or update writes, as the MCP tools do:
+Payload saves a draft without validating it, so rich text written in any shape but full Lexical is stored as sent, and the editor can't open it. `richTextWritePlugin` converts every rich-text value a create or update writes, as the MCP tools do, and checks it against the field's editor:
 
 ```ts
 import { richTextWritePlugin } from "@jhb.software/payload-content-cli/plugin";
@@ -314,10 +314,10 @@ export default buildConfig({ plugins: [richTextWritePlugin()] });
 
 #### Check rich text against the editor
 
-Converting rich text doesn't make it valid: a draft can still hold a heading size or node type its editor lacks. Payload stores it, refuses it only at publish, and a node type the editor doesn't register isn't refused even then, but crashes the admin (`parseEditorState: type "…" not found`). `validate: true` checks every write against the field's editor, drafts included:
+Converting rich text doesn't make it valid: a draft can still hold a heading size or node type its editor lacks. Payload stores it, refuses it only at publish, and a node type the editor doesn't register isn't refused even then, but crashes the admin (`parseEditorState: type "…" not found`). So the plugin checks every write against the field's editor, drafts included. `validate: false` turns the check off and only converts:
 
 ```ts
-export default buildConfig({ plugins: [richTextWritePlugin({ validate: true })] });
+export default buildConfig({ plugins: [richTextWritePlugin({ validate: false })] });
 ```
 
 - It runs in `beforeValidate`, which Payload runs on drafts too, as the last hook there, so after the conversion and after your own `beforeValidate` hooks.

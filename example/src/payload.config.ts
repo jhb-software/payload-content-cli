@@ -56,7 +56,7 @@ export default buildConfig({
   endpoints: examplePluginEndpoints,
   plugins: [
     contentCliPlugin(),
-    richTextWritePlugin({ validate: true }),
+    richTextWritePlugin(),
     payloadPagesPlugin({
       generatePageURL: ({ path }) =>
         path ? `http://localhost:3000${path}` : null,

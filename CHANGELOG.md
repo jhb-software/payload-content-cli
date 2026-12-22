@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- MCP `create` and `update` refuse a `_status` in `data` that contradicts `draft`, instead of ignoring it. An attempt to unpublish with `_status: "draft"` and `draft: false` used to publish the document, pending draft included.
+
 ## 0.7.0-beta.0
 
 ### Breaking

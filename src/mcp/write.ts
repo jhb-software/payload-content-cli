@@ -102,6 +102,18 @@ function requireData(value: Record<string, unknown> | string): Record<string, un
   return data;
 }
 
+/**
+ * Why `data` can't be written when its `_status` contradicts `draft`, which
+ * alone decides the status. Ignoring it would publish what was meant to be
+ * taken down.
+ */
+function statusRefusal(data: Record<string, unknown>, draft: boolean): string | undefined {
+  if (!("_status" in data) || data._status === (draft ? "draft" : "published")) return undefined;
+  return draft
+    ? "Refused: _status in data doesn't publish, and this write saves a draft. Leave _status out; draft:false publishes — only if the user asked."
+    : "Refused: draft:false publishes, but _status in data asks for something else. To save a draft, leave out both. This tool can't unpublish a document; that is done in the admin panel.";
+}
+
 /** A non-empty list of strings somewhere in a value: what an outline looks like. */
 function holdsStringList(value: unknown): boolean {
   if (Array.isArray(value)) {
@@ -230,7 +242,10 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
           collection: parsed.collection,
           locale: parsed.locale,
         });
-        const data = withOutlinesRestored(requireData(parsed.data), undefined);
+        const sent = requireData(parsed.data);
+        const conflict = drafts ? statusRefusal(sent, draft) : undefined;
+        if (conflict) return errorResult(conflict);
+        const data = withOutlinesRestored(sent, undefined);
         const shape = relationshipRefusal(config.fields, data, req.payload.config.blocks);
         if (shape) return errorResult(shape);
         const problem = await prepareRichText(req, target, config, data, undefined);
@@ -313,6 +328,8 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           where,
         });
         const sent = requireData(parsed.data);
+        const conflict = drafts ? statusRefusal(sent, draft) : undefined;
+        if (conflict) return errorResult(conflict);
         const bulk = target.kind === "collection" && id === undefined;
         const blocks = req.payload.config.blocks ?? [];
         const stored =

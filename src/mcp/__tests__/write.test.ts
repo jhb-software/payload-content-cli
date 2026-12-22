@@ -135,6 +135,20 @@ describe("create", () => {
     expect(result.error).toMatch(/required/i);
   });
 
+  it("refuses a _status asking to publish when the write saves a draft", async () => {
+    const result = await tool("create", {
+      collection: "posts",
+      data: { title: "Launch", slug: "status-create", _status: "published" },
+    });
+
+    expect(result.error).toMatch(/draft:false/);
+    const { totalDocs } = await payload.count({
+      collection: "posts",
+      where: { slug: { equals: "status-create" } },
+    });
+    expect(totalDocs).toBe(0);
+  });
+
   it("creates in a collection without drafts", async () => {
     const result = await tool("create", { collection: "authors", data: { name: "Ada" } });
 
@@ -172,6 +186,36 @@ describe("update", () => {
 
     expect(result).toEqual({ id, status: "published" });
     expect(await read(id, false)).toMatchObject({ title: "Draft", slug: "new" });
+  });
+
+  // Taking it for an unpublish, the write would put the pending draft live.
+  it("refuses to publish when _status asks for a draft, leaving the pending draft unpublished", async () => {
+    const id = await publishedPost("Live", "status-update");
+    await payload.update({ collection: "posts", id, data: { title: "Draft" }, draft: true });
+
+    for (const target of [{ id }, { where: { slug: { equals: "status-update" } } }]) {
+      const result = await tool("update", {
+        collection: "posts",
+        ...target,
+        data: { _status: "draft" },
+        draft: false,
+      });
+      expect(result.error).toMatch(/can't unpublish/);
+    }
+    expect((await read(id, false)).title).toBe("Live");
+  });
+
+  it("accepts a _status that says what the write does anyway", async () => {
+    const id = await publishedPost("Live");
+
+    await tool("update", {
+      collection: "posts",
+      id,
+      data: { title: "Newer", _status: "published" },
+      draft: false,
+    });
+
+    expect((await read(id, false)).title).toBe("Newer");
   });
 
   it("updates every document a where clause matches", async () => {

@@ -133,6 +133,8 @@ export function findTool(options: McpContentToolsOptions = {}): McpTool {
               return readPath();
             } catch (err) {
               if (!(err instanceof LexicalError) || err.code !== "PATH_NOT_FOUND") throw err;
+              // The whole document: it holds no rich text to search.
+              if (p === "") return empty;
               fields ??= (
                 await getEntitySchema({
                   req,

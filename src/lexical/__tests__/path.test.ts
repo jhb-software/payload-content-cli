@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editAtPath, LexicalError, readAtPath } from "../index.js";
+import { editAtPath, LexicalError, readAtPath, richTextPaths, searchRichText } from "../index.js";
 
 const text = (value: string) => ({
   type: "text",
@@ -576,5 +576,42 @@ describe("path errors", () => {
     expect(() => editAtPath(regionDoc(), "infoSections.0", "delete")).toThrow(
       /not inside rich text.*infoSections\.0\.richText/,
     );
+  });
+});
+
+describe("a JSON value with a tree of its own under root", () => {
+  const component = () => ({
+    id: "cmp_1",
+    label: "Card",
+    root: { tag: "article", children: [{ tag: "h3", children: [] }, { tag: "slot" }] },
+  });
+
+  it("reads as stored, at the top, in a group and in an array row", () => {
+    const doc = { ...component(), group: { component: component() }, rows: [component()] };
+    expect(readAtPath(doc, "")).toEqual(doc);
+    expect(readAtPath(doc, "root")).toEqual(component().root);
+    expect(readAtPath(doc, "root.children.0")).toEqual({ tag: "h3", children: [] });
+  });
+
+  it("reads as stored inside a block, beside rich text shown as an outline", () => {
+    const doc = {
+      content: richText(
+        block({ blockType: "embed", tree: component(), body: richText(paragraph(text("Hi"))) }),
+      ),
+    };
+    expect(readAtPath(doc, "content")).toEqual(["content.0 block embed: Hi"]);
+    expect(readAtPath(doc, "content.0")).toMatchObject({
+      fields: { tree: component(), body: ["content.0.fields.body.0 p: Hi"] },
+    });
+  });
+
+  it("is not listed, searched or edited as rich text", () => {
+    const tree = { root: { children: [{ type: "paragraph", children: [text("Visa")] }] } };
+    const doc = { tree, content: richText(paragraph(text("Visa"))) };
+    expect(richTextPaths(doc)).toEqual(["content"]);
+    expect(searchRichText(doc, "", "Visa").map((match) => match.path)).toEqual([
+      "content.0.children.0",
+    ]);
+    expect(() => editAtPath(doc, "tree.0", "delete")).toThrow(LexicalError);
   });
 });

@@ -21,7 +21,12 @@ export interface RichTextValue {
   [key: string]: unknown;
 }
 
-export function isRichText(value: unknown): value is RichTextValue {
+/**
+ * Rich text as a write may give it: `{root: {children}}`, where the root may
+ * leave out its `type`. Only for values about to be completed; stored values
+ * take `isRichText`.
+ */
+export function isRichTextInput(value: unknown): value is RichTextValue {
   if (typeof value !== "object" || value === null) return false;
   const root = (value as { root?: unknown }).root;
   return (
@@ -29,6 +34,14 @@ export function isRichText(value: unknown): value is RichTextValue {
     root !== null &&
     Array.isArray((root as { children?: unknown }).children)
   );
+}
+
+/**
+ * Stored rich text: a tree under a Lexical root. Other data, such as a JSON
+ * field, may hold a tree of its own under `root`, which only the type tells apart.
+ */
+export function isRichText(value: unknown): value is RichTextValue {
+  return isRichTextInput(value) && value.root.type === "root";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -310,7 +323,7 @@ const ROOT_DEFAULTS = { type: "root", direction: "ltr", format: "", indent: 0, v
  * read or as shorthand. `path` is where the fields are, for errors.
  */
 export function hydrateFields(value: unknown, path = ""): unknown {
-  if (isRichText(value)) {
+  if (isRichTextInput(value)) {
     const children = value.root.children.map((child, i) => toNodeAt(child, joinPath(path, i)));
     return { ...value, root: { ...ROOT_DEFAULTS, ...value.root, children } };
   }
@@ -338,7 +351,7 @@ export function hydrateFields(value: unknown, path = ""): unknown {
  */
 export function toRichText(value: unknown, path: string): unknown {
   if (value === null || value === undefined) return value;
-  const children = isRichText(value)
+  const children = isRichTextInput(value)
     ? value.root.children
     : Array.isArray(value) && value.every(isRecord)
       ? value
@@ -349,9 +362,9 @@ export function toRichText(value: unknown, path: string): unknown {
       `${path} is rich text, which this value isn't. Pass its nodes as a list, e.g. [{"type":"p","text":"…"}], or as {"root":{"children":[…]}}.`,
     );
   }
-  const root = isRichText(value) ? value.root : {};
+  const root = isRichTextInput(value) ? value.root : {};
   const richText = {
-    ...(isRichText(value) ? value : {}),
+    ...(isRichTextInput(value) ? value : {}),
     root: {
       ...ROOT_DEFAULTS,
       ...root,

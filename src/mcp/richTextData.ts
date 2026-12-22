@@ -6,7 +6,7 @@
 
 import type { Block, Field, FieldAffectingData } from "payload";
 import { LexicalError } from "../lexical/errors.js";
-import { isRichText, toRichText } from "../lexical/view.js";
+import { isRichTextInput, toRichText } from "../lexical/view.js";
 import { lexicalFeatureProps } from "../plugin/lexical.js";
 import { eachDataField, isObject, resolveBlocks, type DataFieldVisit } from "./dataFields.js";
 
@@ -93,7 +93,7 @@ export function hydrateRichText(
       throw err;
     }
     const value = holder[key];
-    if (isRichText(value)) {
+    if (isRichTextInput(value)) {
       inNodes(value.root.children, blocks, path, top);
     }
   };

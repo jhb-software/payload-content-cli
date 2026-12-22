@@ -113,6 +113,15 @@ beforeAll(async () => {
           ],
         },
         {
+          slug: "components",
+          access: open,
+          fields: [
+            { name: "key", type: "text" },
+            { name: "root", type: "json" },
+            { name: "notes", type: "richText", editor },
+          ],
+        },
+        {
           slug: "landings",
           access: open,
           versions: { drafts: true },
@@ -235,6 +244,39 @@ async function readPost(id: string | number, draft: boolean, locale = "en") {
   const post = await payload.findByID({ collection: "posts", id, draft, locale, depth: 0 });
   return JSON.stringify(post.content);
 }
+
+describe("find on a collection with a JSON field named root", () => {
+  const root = {
+    tag: "article",
+    children: [{ tag: "h3", children: [{ type: "text", text: "Visa" }] }, { tag: "slot" }],
+  };
+  const createComponent = (key: string) =>
+    payload.create({
+      collection: "components",
+      data: { key, root, notes: richText(buildParagraph("Visa notes")) } as never,
+    });
+
+  it("answers every field, by id and in a list", async () => {
+    const { id } = await createComponent("card");
+    const expected = { id, key: "card", root, notes: ["notes.0 p: Visa notes"] };
+
+    expect(await find({ collection: "components", id })).toMatchObject(expected);
+    const list = await find({ collection: "components", where: { id: { equals: id } } });
+    expect(list.docs).toMatchObject([expected]);
+  });
+
+  it("answers plain JSON for a path into the field, and searches only real rich text", async () => {
+    const { id } = await createComponent("teaser");
+
+    expect(await find({ collection: "components", id, path: "root" })).toEqual(root);
+    expect(await find({ collection: "components", id, path: "root.children.0" })).toEqual(
+      root.children[0],
+    );
+    expect(await find({ collection: "components", id, text: "Visa" })).toMatchObject([
+      { path: "notes.0.children.0" },
+    ]);
+  });
+});
 
 describe("find", () => {
   it("shows rich text as an outline whose lines are the paths to edit", async () => {

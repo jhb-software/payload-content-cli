@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- feat: `richTextWritePlugin({ validate: true })` checks rich text against its field's editor on every write, drafts included, after converting it: node types, text formats, list types and blocks the editor doesn't enable, and nodes its validations refuse, are refused with their path and locale (`content.en.0 (locale en): heading node failed to validate: …`). Block fields aren't held to their required fields, and nodes the same field already holds unchanged in the same locale are left alone. `skip` covers this step too and gets the written `data` in both.
+### Features
+
+- `richTextWritePlugin({ validate: true })` checks rich text against its field's editor on every write, drafts included, after converting it: node types, text formats, list types and blocks the editor doesn't enable, and nodes its validations refuse, are refused with their path and locale (`content.en.0 (locale en): heading node failed to validate: …`). Block fields aren't held to their required fields, and nodes the same field already holds unchanged in the same locale are left alone. `skip` covers this step too and gets the written `data` in both.
+
+### Fixes
+
+- Documents and JSON fields with a non-Lexical tree under `root` are read as stored, instead of as an outline of `0 undefined` lines that drops every other field. Only a root of `type: "root"` counts as stored rich text; writes still take `{ root: { children } }` without it.
 
 ## 0.6.0
 

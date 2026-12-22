@@ -6,6 +6,7 @@ import {
   freshenBlockIds,
   hydrateFields,
   isRichText,
+  isRichTextInput,
   joinPath,
   looksLikeNode,
   numberListItems,
@@ -271,7 +272,8 @@ export function editAtPath<T extends object>(
       assertValidTree(target.richText!.root.children);
       return { result: { set: outlineLine(node, path) }, doc: copy };
     }
-    parent[target.key!] = hydrateFields(restored, path);
+    // A stored tree without a Lexical root is other data, such as a JSON field: not to be completed.
+    parent[target.key!] = isRichTextInput(target.value) ? restored : hydrateFields(restored, path);
     assertValidTree(target.richText!.root.children);
     return { result: { set: path }, doc: copy };
   }

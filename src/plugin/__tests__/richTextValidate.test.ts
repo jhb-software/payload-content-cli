@@ -21,7 +21,7 @@ import {
 } from "@payloadcms/richtext-lexical";
 import type { Payload } from "payload";
 import { beforeAll, describe, expect, it } from "vitest";
-import { boot, open } from "../../mcp/__tests__/payload.js";
+import { boot, open, refusal } from "../../mcp/__tests__/payload.js";
 import { toRichText } from "../../lexical/view.js";
 import { richTextWritePlugin } from "../index.js";
 
@@ -38,7 +38,9 @@ const editor = lexicalEditor({
     UnorderedListFeature(),
     OrderedListFeature(),
     LinkFeature({ enabledCollections: ["pages"] }),
-    UploadFeature(),
+    UploadFeature({
+      collections: { media: { fields: [{ name: "caption", type: "richText", editor: narrow }] } },
+    }),
     FixedToolbarFeature(),
     BlocksFeature({
       blocks: [
@@ -115,6 +117,12 @@ beforeAll(async () => {
                   { name: "body", type: "richText", localized: true, editor: narrow },
                 ],
               },
+              {
+                slug: "loose",
+                fields: [
+                  { name: "body", type: "richText", localized: true, editor: lexicalEditor() },
+                ],
+              },
             ],
           },
           { name: "plain", type: "richText", editor: narrow },
@@ -165,6 +173,12 @@ beforeAll(async () => {
         access: { read: () => true, update: () => true },
         fields: [{ name: "message", type: "richText", editor: narrow }],
       },
+      {
+        slug: "notice",
+        access: { read: () => true, update: () => true },
+        versions: { drafts: true },
+        fields: [{ name: "message", type: "richText", localized: true, editor: narrow }],
+      },
     ],
     plugins: [
       richTextWritePlugin({
@@ -186,12 +200,6 @@ const heading = (tag: string, value: string) => ({
 });
 const paragraph = (value: string) => ({ type: "paragraph", children: [text(value)] });
 const tree = (...children: unknown[]) => ({ root: { children } });
-
-const refusal = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: Error) => error.message,
-  );
 
 /** A page stored with `content` as full Lexical, unchecked, as data saved before the check was on. */
 async function legacyPage(content: unknown): Promise<any> {
@@ -756,6 +764,119 @@ describe("richTextWritePlugin({ validate: true })", () => {
       expect(message).toContain(
         'formatted.0: list type "number" is not enabled in this rich text field.',
       );
+    });
+  });
+
+  describe("writes the review found refused or let through by mistake", () => {
+    it("stores a document read with populated links and written back unchanged", async () => {
+      const target = await payload.create({ ...write, data: { title: "target" } });
+      const link = {
+        type: "link",
+        fields: {
+          linkType: "internal",
+          doc: { relationTo: "pages", value: target.id },
+          newTab: false,
+        },
+        children: [text("in")],
+      };
+      const { id } = await payload.create({
+        ...write,
+        data: { content: tree({ type: "paragraph", children: [link] }) },
+      });
+      const read: any = await payload.findByID({ ...write, id, depth: 2 });
+      expect(read.content.root.children[0].children[0].fields.doc.value).toMatchObject({
+        id: target.id,
+      });
+      const doc: any = await payload.update({
+        ...write,
+        id,
+        data: { title: "renamed", content: read.content },
+      });
+      expect(doc.title).toBe("renamed");
+    });
+
+    it("restores a version saved before its content would pass the check", async () => {
+      // A node type Payload's own validation lets through, unlike a heading size.
+      const { id } = await legacyPage([{ type: "nonsense", version: 1 }]);
+      await payload.update({ ...write, id, data: { content: tree(paragraph("New")) } });
+      const { docs } = await payload.findVersions({
+        collection: "pages",
+        where: { parent: { equals: id } },
+        sort: "createdAt",
+      });
+      const restored: any = await payload.restoreVersion({
+        collection: "pages",
+        id: docs[0].id,
+        draft: true,
+      });
+      expect(restored.content.root.children[0].type).toBe("nonsense");
+    });
+
+    it("refuses a node moved into a block whose editor doesn't take it", async () => {
+      const { id } = await payload.create({
+        ...write,
+        data: { sections: [{ blockType: "loose", body: tree(heading("h1", "Big")) }] },
+      });
+      const stored: any = await payload.findByID({ ...write, id });
+      const message = await refusal(
+        payload.update({
+          ...write,
+          id,
+          data: { sections: [{ blockType: "text", heading: "x", body: stored.sections[0].body }] },
+        }),
+      );
+      expect(message).toContain("sections.0.body.0: heading node failed to validate");
+    });
+
+    it("refuses a global's node stored only in the fallback locale", async () => {
+      const old = toRichText([heading("h1", "Old")], "message");
+      await payload.updateGlobal({
+        slug: "notice",
+        locale: "en",
+        draft: true,
+        data: { message: old },
+        context: { legacy: true },
+      });
+      const message = await refusal(
+        payload.updateGlobal({ slug: "notice", locale: "de", draft: true, data: { message: old } }),
+      );
+      expect(message).toContain("message.0: heading node failed to validate");
+    });
+
+    it("checks rich text in an upload's fields against its own editor", async () => {
+      const media = await payload.db.create({
+        collection: "media",
+        data: { filename: "b.png", mimeType: "image/png" },
+      });
+      const message = await refusal(
+        payload.create({
+          ...write,
+          data: {
+            content: tree({
+              type: "upload",
+              relationTo: "media",
+              value: media.id,
+              fields: { caption: tree({ type: "nonsense", version: 1 }) },
+            }),
+          },
+        }),
+      );
+      expect(message).toContain('content.0.fields.caption.0: node type "nonsense" is not enabled');
+    });
+
+    it("refuses a text format given by name", async () => {
+      const message = await refusal(
+        payload.create({
+          ...write,
+          data: {
+            formatted: tree({
+              type: "paragraph",
+              children: [{ type: "text", text: "x", format: "underline" }],
+            }),
+          },
+        }),
+      );
+      expect(message).toContain('formatted.0.children.0: text format "underline" is not a bitmask');
     });
   });
 });

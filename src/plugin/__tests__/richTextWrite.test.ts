@@ -7,7 +7,7 @@
 import { BlocksFeature, lexicalEditor } from "@payloadcms/richtext-lexical";
 import type { Payload } from "payload";
 import { beforeAll, describe, expect, it } from "vitest";
-import { boot, open } from "../../mcp/__tests__/payload.js";
+import { boot, open, refusal } from "../../mcp/__tests__/payload.js";
 import { richTextWritePlugin } from "../index.js";
 
 const editor = lexicalEditor({
@@ -87,12 +87,6 @@ const write = { collection: "articles" as const, draft: true, overrideAccess: fa
 /** The text of every paragraph and heading, so a test reads what was stored. */
 const texts = (richText: any): string[] =>
   richText.root.children.map((node: any) => node.children?.[0]?.text);
-
-const refusal = (promise: Promise<unknown>) =>
-  promise.then(
-    () => "",
-    (error: Error) => error.message,
-  );
 
 describe("richTextWritePlugin", () => {
   it("stores a draft written with shorthand in a block row as full Lexical", async () => {

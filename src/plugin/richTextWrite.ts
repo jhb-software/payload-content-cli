@@ -7,36 +7,35 @@
 
 import type {
   Block,
-  CollectionBeforeOperationHook,
-  CollectionBeforeValidateHook,
-  Field,
-  GlobalBeforeOperationHook,
-  GlobalBeforeValidateHook,
   PayloadRequest,
   Plugin,
+  SanitizedCollectionConfig,
+  SanitizedGlobalConfig,
 } from "payload";
 import { isObject } from "../mcp/dataFields.js";
 import { hydrateRichText, RichTextWriteError } from "../mcp/richTextData.js";
 import { beforeOperationPlugin, refuseWrite, type WriteTarget } from "./hooks.js";
 import { validateRichText } from "./richTextValidate.js";
 
-/**
- * What `skip` is called with: the arguments of the hook running the step.
- * Every variant has `req`, `context`, `operation` and the written `data`:
- * the conversion runs in `beforeOperation` (whose arguments get `data` added),
- * the check against the editor in `beforeValidate`.
- */
-export type RichTextWriteHookArgs =
-  | (Parameters<CollectionBeforeOperationHook>[0] & { data: unknown })
-  | (Parameters<GlobalBeforeOperationHook>[0] & { data: unknown })
-  | Parameters<CollectionBeforeValidateHook>[0]
-  | Parameters<GlobalBeforeValidateHook>[0];
+/** What `skip` is asked about: one step of one write. */
+export interface RichTextWriteHookArgs {
+  /** `convert` runs in `beforeOperation`, `validate` (with `validate: true`) in `beforeValidate`. */
+  step: "convert" | "validate";
+  req: PayloadRequest;
+  operation: "create" | "update";
+  /** The data the write sends, as the step sees it. */
+  data: Record<string, unknown>;
+  /** The collection written to, or `undefined` for a global. */
+  collection?: SanitizedCollectionConfig;
+  /** The global written to, or `undefined` for a collection. */
+  global?: SanitizedGlobalConfig;
+}
 
 export interface RichTextWritePluginOptions {
   /**
    * Leave a write as sent and unchecked when this answers `true`, such as one
    * that copies stored documents or moves them to the trash, where a stored
-   * value that isn't rich text must not block the operation. Called in each
+   * value that isn't rich text must not block the operation. Asked once per
    * step, so it should answer the same for both.
    */
   skip?: (args: RichTextWriteHookArgs) => boolean | Promise<boolean>;
@@ -47,20 +46,26 @@ export interface RichTextWritePluginOptions {
    * heading size it lacks, a link without its fields). The fields of blocks
    * aren't validated, so a draft may leave required ones empty, but the rich
    * text in them is checked. Nodes the same field already holds unchanged, in
-   * the same locale, are left alone. Default `false`.
+   * the same locale, are left alone, and restoring a version isn't checked.
+   * Default `false`.
    */
   validate?: boolean;
 }
 
+type Entity = Pick<RichTextWriteHookArgs, "collection" | "global">;
+
+/** Where a write to `entity` goes, for a `ValidationError`. */
+const targetOf = ({ collection, global }: Entity, id?: number | string): WriteTarget =>
+  collection ? { collection: collection.slug, id } : { global: global!.slug };
+
 /** Convert the rich text in a create's or update's data, or refuse it naming the value's path. */
 async function convert(
   options: RichTextWritePluginOptions,
-  hook: Parameters<CollectionBeforeOperationHook>[0] | Parameters<GlobalBeforeOperationHook>[0],
-  fields: Field[],
-  target: WriteTarget,
+  args: Omit<RichTextWriteHookArgs, "step" | "data"> & { data: unknown; id?: number | string },
 ) {
-  const { req, data } = hook.args as { req: PayloadRequest; data?: unknown };
-  if (!isObject(data) || (await options.skip?.({ ...hook, data }))) return;
+  const { req, data, id, ...rest } = args;
+  if (!isObject(data) || (await options.skip?.({ ...rest, req, data, step: "convert" }))) return;
+  const fields = (args.collection ?? args.global)!.fields;
   try {
     hydrateRichText(fields, data, {
       configBlocks: req.payload.config.blocks as Block[] | undefined,
@@ -68,39 +73,51 @@ async function convert(
     });
   } catch (err) {
     if (!(err instanceof RichTextWriteError)) throw err;
-    refuseWrite(err.message, [{ path: err.path, message: err.message }], req, target);
+    refuseWrite(err.message, [{ path: err.path, message: err.message }], req, targetOf(args, id));
   }
 }
-
-type ValidateHookArgs =
-  | Parameters<CollectionBeforeValidateHook>[0]
-  | Parameters<GlobalBeforeValidateHook>[0];
 
 /** Check the rich text in a write's data against the editors, or refuse it naming each node. */
 async function check(
   options: RichTextWritePluginOptions,
-  hook: ValidateHookArgs,
-  fields: Field[],
-  target: WriteTarget,
+  args: Omit<RichTextWriteHookArgs, "step" | "data"> & { data: unknown; originalDoc: unknown },
 ) {
-  const { req, data, originalDoc } = hook;
-  if (!isObject(data) || (await options.skip?.(hook))) return;
+  const { req, data, originalDoc, operation, collection, global } = args;
+  // A restored version is stored content, kept as it was saved.
+  if (!isObject(data) || req.context?.isRestoringVersion) return;
+  if (await options.skip?.({ req, data, operation, collection, global, step: "validate" })) return;
+  const id = (originalDoc as { id?: number | string } | undefined)?.id;
   const problems = await validateRichText({
-    fields,
+    fields: (collection ?? global)!.fields,
     data,
     configBlocks: (req.payload.config.blocks as Block[] | undefined) ?? [],
     allLocales: req.locale === "all",
     originalDoc,
-    options: {
-      id: "collection" in target ? target.id : undefined,
-      collectionSlug: "collection" in target ? target.collection : undefined,
-      operation: "operation" in hook ? hook.operation : "update",
-      req,
-    },
+    options: { id, collectionSlug: collection?.slug, operation, req },
   });
   if (problems.length) {
-    refuseWrite(problems.map((problem) => problem.message).join("\n"), problems, req, target);
+    const message = problems.map((problem) => problem.message).join("\n");
+    refuseWrite(message, problems, req, targetOf(args, id));
   }
+}
+
+/**
+ * A global as stored in the write's locale. Payload reads a global's
+ * `originalDoc` with the fallback locale, which would count another locale's
+ * nodes as this one's.
+ */
+async function storedGlobal(global: SanitizedGlobalConfig, req: PayloadRequest, given: unknown) {
+  if (!req.payload.config.localization || req.locale === "all") return given;
+  return req.payload.findGlobal({
+    slug: global.slug,
+    locale: req.locale as never,
+    fallbackLocale: false,
+    depth: 0,
+    draft: Boolean(global.versions && "drafts" in global.versions && global.versions.drafts),
+    overrideAccess: true,
+    showHiddenFields: true,
+    req,
+  });
 }
 
 /**
@@ -128,33 +145,30 @@ export function richTextWritePlugin(options: RichTextWritePluginOptions = {}): P
   return beforeOperationPlugin({
     beforeValidate: options.validate
       ? {
-          collection: async (hook) => {
-            const id = (hook.originalDoc as { id?: number | string } | undefined)?.id;
-            await check(options, hook, hook.collection.fields, {
-              collection: hook.collection.slug,
-              id,
-            });
-            return hook.data;
+          collection: async ({ collection, data, operation, originalDoc, req }) => {
+            await check(options, { collection, data, operation, originalDoc, req });
+            return data;
           },
-          global: async (hook) => {
-            await check(options, hook, hook.global.fields, { global: hook.global.slug });
-            return hook.data;
+          global: async ({ global, data, originalDoc, req }) => {
+            const stored = await storedGlobal(global, req, originalDoc);
+            await check(options, { global, data, operation: "update", originalDoc: stored, req });
+            return data;
           },
         }
       : undefined,
-    collection: async (hook) => {
-      const { args, operation, collection } = hook;
+    collection: async ({ args, operation, collection, req }) => {
       if (operation === "create" || operation === "update") {
-        const { id } = args as { id?: number | string };
-        await convert(options, hook, collection.fields, { collection: collection.slug, id });
+        const { data, id } = args as { data?: unknown; id?: number | string };
+        await convert(options, { collection, operation, data, id, req });
       }
       return args;
     },
-    global: async (hook) => {
-      if (hook.operation === "update") {
-        await convert(options, hook, hook.global.fields, { global: hook.global.slug });
+    global: async ({ args, operation, global, req }) => {
+      if (operation === "update") {
+        const { data } = args as { data?: unknown };
+        await convert(options, { global, operation, data, req });
       }
-      return hook.args;
+      return args;
     },
   });
 }

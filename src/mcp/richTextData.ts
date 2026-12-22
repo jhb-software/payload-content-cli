@@ -12,7 +12,7 @@ import { eachDataField, isObject, resolveBlocks, type DataFieldVisit } from "./d
 
 type Data = Record<string, unknown>;
 
-type RichTextField = Extract<FieldAffectingData, { type: "richText" }>;
+export type RichTextField = Extract<FieldAffectingData, { type: "richText" }>;
 
 /** A rich-text value that can't be stored, and the path of the field holding it. */
 export class RichTextWriteError extends Error {

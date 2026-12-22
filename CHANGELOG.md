@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+### Breaking
+
+- **breaking:** `richTextWritePlugin`'s `skip` gets `{ step, req, operation, data, collection, global }` instead of the `beforeOperation` hook's arguments, as it now also decides the check in `beforeValidate`. Read the written data from `data`, not `args.data`.
+
 ### Features
 
-- `richTextWritePlugin({ validate: true })` checks rich text against its field's editor on every write, drafts included, after converting it: node types, text formats, list types and blocks the editor doesn't enable, and nodes its validations refuse, are refused with their path and locale (`content.en.0 (locale en): heading node failed to validate: …`). Block fields aren't held to their required fields, and nodes the same field already holds unchanged in the same locale are left alone. `skip` covers this step too and gets the written `data` in both.
+- `richTextWritePlugin({ validate: true })` checks rich text against its field's editor on every write, drafts included, after converting it: node types, text formats, list types and blocks the editor doesn't enable, and nodes its validations refuse, are refused with their path and locale (`content.en.0 (locale en): heading node failed to validate: …`). Block fields aren't held to their required fields, and nodes the same field already holds unchanged in the same locale are left alone. Restoring a version isn't checked.
 
 ### Fixes
 

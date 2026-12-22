@@ -98,7 +98,7 @@ const UI_FEATURE_KEYS = new Set([
 ]);
 
 // Text format mark feature keys → the Lexical format-bit name used in docs.
-export const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
+const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
   bold: "bold",
   italic: "italic",
   underline: "underline",
@@ -109,11 +109,14 @@ export const TEXT_FORMAT_FEATURE_KEYS: Record<string, string> = {
 };
 
 // List feature keys → the `listType` value an agent sets on a `list` node.
-export const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = {
+const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "number"> = {
   orderedList: "number",
   unorderedList: "bullet",
   checklist: "check",
 };
+
+/** Lexical's own nodes, which every editor takes without a feature registering them. */
+export const CORE_NODE_TYPES = ["root", "text", "linebreak", "tab", "paragraph"];
 
 /**
  * Node `type` strings already surfaced by the typed projections above, plus the
@@ -122,12 +125,7 @@ export const LIST_TYPE_BY_FEATURE_KEY: Record<string, "bullet" | "check" | "numb
  * are structural nodes an agent never authors directly).
  */
 const KNOWN_NODE_TYPES = new Set([
-  // core lexical structural nodes
-  "root",
-  "text",
-  "linebreak",
-  "tab",
-  "paragraph",
+  ...CORE_NODE_TYPES,
   // nodes covered by typed projections
   "heading",
   "quote",
@@ -192,7 +190,7 @@ function toProps(feature: any): Record<string, unknown> {
  * Returns `[]` for features that register no nodes (text-format marks, layout,
  * editor chrome) or shapes without resolved nodes (e.g. unit-test fixtures).
  */
-function nodeTypesOf(feature: any): string[] {
+export function nodeTypesOf(feature: any): string[] {
   const nodes = feature?.nodes;
   if (!Array.isArray(nodes)) return [];
   const types: string[] = [];
@@ -249,12 +247,6 @@ function normalizeLexicalFeatures(editor: any): NormalizedFeature[] | undefined 
   }
 
   return undefined;
-}
-
-/** The keys of a Lexical editor's features, or `undefined` when the editor isn't Lexical. */
-export function lexicalFeatureKeys(editor: unknown): Set<string> | undefined {
-  const features = normalizeLexicalFeatures(editor);
-  return features && new Set(features.map((feature) => feature.key));
 }
 
 /**

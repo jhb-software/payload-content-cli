@@ -91,7 +91,6 @@ export function eachDataField(
 ): void {
   // `keyed`: localized values below are keyed by locale (a `locale: "all"` write
   // outside any localized field). `at`: the path without locales, and the locale.
-  type At = { fieldPath: string; locale?: string };
   const visitValue = (
     field: FieldAffectingData,
     holder: Data,
@@ -99,7 +98,7 @@ export function eachDataField(
     path: string,
     top: string,
     keyed: boolean,
-    at: At,
+    at: DataFieldPlace,
   ) => {
     visit(field, holder, key, path, top, at);
     const own = holder[key];
@@ -121,7 +120,7 @@ export function eachDataField(
     path: string,
     top: string | undefined,
     keyed: boolean,
-    at: At,
+    at: DataFieldPlace,
   ) => {
     for (const field of fields) {
       if (field.type === "tabs") {

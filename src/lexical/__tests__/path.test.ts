@@ -614,4 +614,14 @@ describe("a JSON value with a tree of its own under root", () => {
     ]);
     expect(() => editAtPath(doc, "tree.0", "delete")).toThrow(LexicalError);
   });
+
+  it("is stored as given when set inside a block", () => {
+    const tree = { root: { tag: "div", children: [{ type: "box", children: [] }] } };
+    const doc = { content: richText(block({ blockType: "embed", tree })) };
+    const value = { root: { tag: "main", children: [{ type: "box", children: [] }] } };
+    const changed = editAtPath(doc, "content.0.fields.tree", "set", value).doc;
+    expect((changed.content.root.children[0] as ReturnType<typeof block>).fields.tree).toEqual(
+      value,
+    );
+  });
 });

@@ -276,6 +276,22 @@ describe("find on a collection with a JSON field named root", () => {
       { path: "notes.0.children.0" },
     ]);
   });
+
+  it("finds no text in a document whose rich text is empty", async () => {
+    const { id } = await payload.create({
+      collection: "components",
+      data: { key: "empty", root } as never,
+    });
+    expect(await find({ collection: "components", id, text: "Visa" })).toEqual([]);
+  });
+
+  it("stores rich text written with another root type so that it reads as rich text", async () => {
+    const { id } = await tool("create", {
+      collection: "components",
+      data: { notes: { root: { type: "doc", children: [{ type: "p", text: "Hi" }] } } },
+    });
+    expect((await find({ collection: "components", id })).notes).toEqual(["notes.0 p: Hi"]);
+  });
 });
 
 describe("find", () => {

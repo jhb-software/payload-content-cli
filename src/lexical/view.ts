@@ -368,6 +368,7 @@ export function toRichText(value: unknown, path: string): unknown {
     root: {
       ...ROOT_DEFAULTS,
       ...root,
+      type: "root",
       children: children.map((child, i) => toNodeAt(child, joinPath(path, i))),
     },
   };

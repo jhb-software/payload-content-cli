@@ -4,7 +4,7 @@
 
 ### Fixes
 
-- Documents and JSON fields with a tree of their own under `root` are read as stored, instead of as an outline of `0 undefined` lines that drops every other field. Only a root of `type: "root"` counts as stored rich text; writes still take `{ root: { children } }` without it.
+- Documents and JSON fields with a non-Lexical tree under `root` are read as stored, instead of as an outline of `0 undefined` lines that drops every other field. Only a root of `type: "root"` counts as stored rich text; writes still take `{ root: { children } }` without it.
 
 ## 0.6.0
 

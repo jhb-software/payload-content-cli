@@ -373,7 +373,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
         return jsonResult({
           results,
           ...(shifted ? { shifted: true } : {}),
-          ...(await describeSaved(req, target, locale, [saved])),
+          ...(await describeSaved({ req, target, config, locale, draftUpdate: draft }, [saved])),
         });
       } catch (err) {
         return errorResult(errorMessage(err, written));

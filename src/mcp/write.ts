@@ -250,7 +250,8 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
           overrideAccess: false,
           req,
         });
-        return jsonResult({ id: doc.id, ...(await describeSaved(req, target, locale, [doc])) });
+        const write = { req, target, config, locale, draftUpdate: false };
+        return jsonResult({ id: doc.id, ...(await describeSaved(write, [doc])) });
       } catch (err) {
         return errorResult(errorMessage(err, written));
       }
@@ -349,13 +350,14 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         };
 
         written = { req, locale, publish: drafts && !draft };
+        const saved = { req, target, config, locale, draftUpdate: draft, bulk };
         if (target.kind === "global") {
           const doc = await req.payload.updateGlobal({ slug: target.slug, ...write });
-          return jsonResult(await describeSaved(req, target, locale, [doc]));
+          return jsonResult(await describeSaved(saved, [doc]));
         }
         if (id !== undefined) {
           const doc = await req.payload.update({ collection: target.slug, id, ...write });
-          return jsonResult({ id, ...(await describeSaved(req, target, locale, [doc])) });
+          return jsonResult({ id, ...(await describeSaved(saved, [doc])) });
         }
 
         if (drafts && !draft && !parsed.overwriteDraft) {
@@ -373,7 +375,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         });
         return jsonResult({
           ids: docs.map((doc) => doc.id),
-          ...(await describeSaved(req, target, locale, docs, true)),
+          ...(await describeSaved(saved, docs)),
           ...(errors.length ? { errors } : {}),
           // An empty list alone reads like a success. Payload also leaves out,
           // silently, documents the caller may not update, and a bulk publish

@@ -58,9 +58,10 @@ beforeAll(async () => {
         hooks: {
           beforeChange: [
             ({ data, operation, originalDoc }) => {
-              const pinned = originalDoc?.title === "Pinned";
-              if (operation === "create" || pinned || data.title === "Go live")
+              if (operation === "create" || data.title === "Hook publishes")
                 data._status = "published";
+              if (originalDoc?.title === "Embargoed" || data.title === "Hook holds back")
+                data._status = "draft";
               return data;
             },
           ],
@@ -188,34 +189,60 @@ describe("update", () => {
     expect(result).toEqual({ id, status: "draft" });
   });
 
-  it("answers with the status an app's hook saved on an update", async () => {
-    const { id } = await tool("create", { collection: "forms", data: { title: "Contact" } });
+  // Payload decides before the hooks run that a draft write leaves the live
+  // document alone, so a hook's "published" ends up in the draft version only.
+  it("answers draft when a hook marks a draft update as published, which doesn't put it live", async () => {
+    const live = async (id: number) =>
+      (await payload.findByID({ collection: "forms", id, draft: false })).title;
+    const { id } = await tool("create", { collection: "forms", data: { title: "Live" } });
+    const update = { collection: "forms", data: { title: "Hook publishes" } };
 
-    const one = await tool("update", { collection: "forms", id, data: { title: "Go live" } });
-    const bulk = await tool("update", {
-      collection: "forms",
-      where: { id: { equals: id } },
-      data: { title: "Go live" },
+    const one = await tool("update", { ...update, id });
+    expect(one).toEqual({ id, status: "draft", note: STILL_LIVE });
+    expect(await live(id)).toBe("Live");
+
+    const bulk = await tool("update", { ...update, where: { id: { equals: id } } });
+    expect(bulk).toEqual({
+      ids: [id],
+      status: "draft",
+      note: `Still live in their published version, without this change: ${id}.`,
     });
-
-    expect(one).toEqual({ id, status: "published" });
-    expect(bulk).toEqual({ ids: [id], status: "published" });
+    expect(await live(id)).toBe("Live");
   });
 
-  it("lists the ids by status when a bulk update leaves them different", async () => {
+  it("answers draft when a hook takes the document down on a publish", async () => {
+    const { id } = await tool("create", { collection: "forms", data: { title: "Live" } });
+
+    const result = await tool("update", {
+      collection: "forms",
+      id,
+      data: { title: "Hook holds back" },
+      draft: false,
+    });
+
+    expect(result).toEqual({ id, status: "draft" });
+    const live = await payload.findByID({ collection: "forms", id, draft: false });
+    expect(live._status).toBe("draft");
+  });
+
+  it("names the documents a hook kept from being published in a bulk publish", async () => {
     const make = async (title: string) =>
       (await tool("create", { collection: "forms", data: { title } })).id;
-    const pinned = await make("Pinned");
+    const held = await make("Embargoed");
     const other = await make("Other");
 
     const result = await tool("update", {
       collection: "forms",
-      where: { id: { in: [pinned, other] } },
+      where: { id: { in: [held, other] } },
       data: { title: "Same" },
+      draft: false,
     });
 
-    expect(result.status).toEqual({ published: [pinned], draft: [other] });
-    expect(result.note).toMatch(new RegExp(`: ${other}\\.$`));
+    expect(result).toEqual({
+      ids: expect.arrayContaining([held, other]),
+      status: "published",
+      note: `Not published, saved as a draft: ${held}.`,
+    });
   });
 
   it("names the documents a bulk draft leaves live, and only those", async () => {
@@ -251,12 +278,16 @@ describe("update", () => {
     expect(await save("de")).toEqual({ id, status: "draft" });
   });
 
-  it("still reports a saved draft when the caller may not read the collection", async () => {
+  it("reports a saved draft, and that it could not check what is live, when the caller may not read", async () => {
     const { id } = await payload.create({ collection: "submissions", data: { title: "A" } });
 
     const result = await tool("update", { collection: "submissions", id, data: { title: "B" } });
 
-    expect(result).toEqual({ id, status: "draft" });
+    expect(result).toEqual({
+      id,
+      status: "draft",
+      note: "Could not check whether a published version is still live.",
+    });
   });
 
   it("says a global's published version is still live after a draft save", async () => {

@@ -57,11 +57,10 @@ beforeAll(async () => {
         versions: { drafts: true },
         hooks: {
           beforeChange: [
-            ({ data, operation, originalDoc }) => {
+            ({ data, operation }) => {
               if (operation === "create" || data.title === "Hook publishes")
                 data._status = "published";
-              if (originalDoc?.title === "Embargoed" || data.title === "Hook holds back")
-                data._status = "draft";
+              if (data.title === "Hook holds back") data._status = "draft";
               return data;
             },
           ],
@@ -225,26 +224,6 @@ describe("update", () => {
     expect(live._status).toBe("draft");
   });
 
-  it("names the documents a hook kept from being published in a bulk publish", async () => {
-    const make = async (title: string) =>
-      (await tool("create", { collection: "forms", data: { title } })).id;
-    const held = await make("Embargoed");
-    const other = await make("Other");
-
-    const result = await tool("update", {
-      collection: "forms",
-      where: { id: { in: [held, other] } },
-      data: { title: "Same" },
-      draft: false,
-    });
-
-    expect(result).toEqual({
-      ids: expect.arrayContaining([held, other]),
-      status: "published",
-      note: `Not published, saved as a draft: ${held}.`,
-    });
-  });
-
   it("names the documents a bulk draft leaves live, and only those", async () => {
     const live = await publishedPost("Live", "bulk-mixed");
     const { id: draft } = await tool("create", {
@@ -278,16 +257,12 @@ describe("update", () => {
     expect(await save("de")).toEqual({ id, status: "draft" });
   });
 
-  it("reports a saved draft, and that it could not check what is live, when the caller may not read", async () => {
+  it("still reports a saved draft when the caller may not read the collection", async () => {
     const { id } = await payload.create({ collection: "submissions", data: { title: "A" } });
 
     const result = await tool("update", { collection: "submissions", id, data: { title: "B" } });
 
-    expect(result).toEqual({
-      id,
-      status: "draft",
-      note: "Could not check whether a published version is still live.",
-    });
+    expect(result).toEqual({ id, status: "draft" });
   });
 
   it("says a global's published version is still live after a draft save", async () => {

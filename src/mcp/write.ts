@@ -14,7 +14,7 @@ import { hydrateRichText, objectsIn, richTextFieldsIn } from "./richTextData.js"
 import { findAddedProblem } from "./richTextChecks.js";
 import { selectFields } from "./dataFields.js";
 import { relationshipRefusal } from "./relationships.js";
-import { savedDraft, savedSelect, savedStatus } from "./saved.js";
+import { describeSaved, savedSelect } from "./saved.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
 import {
   errorMessage,
@@ -250,7 +250,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
           overrideAccess: false,
           req,
         });
-        return jsonResult({ id: doc.id, ...savedStatus(config, [doc]) });
+        return jsonResult({ id: doc.id, ...(drafts ? { status: doc._status } : {}) });
       } catch (err) {
         return errorResult(errorMessage(err, written));
       }
@@ -349,15 +349,13 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         };
 
         written = { req, locale, publish: drafts && !draft };
-        const answer = async (docs: { id?: Id; _status?: unknown }[]) =>
-          draft ? savedDraft(req, target, config, locale, docs, bulk) : savedStatus(config, docs);
         if (target.kind === "global") {
           const doc = await req.payload.updateGlobal({ slug: target.slug, ...write });
-          return jsonResult(await answer([doc]));
+          return jsonResult(await describeSaved(req, target, config, locale, [doc]));
         }
         if (id !== undefined) {
           const doc = await req.payload.update({ collection: target.slug, id, ...write });
-          return jsonResult({ id, ...(await answer([doc])) });
+          return jsonResult({ id, ...(await describeSaved(req, target, config, locale, [doc])) });
         }
 
         if (drafts && !draft && !parsed.overwriteDraft) {
@@ -375,7 +373,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         });
         return jsonResult({
           ids: docs.map((doc) => doc.id),
-          ...(await answer(docs)),
+          ...(await describeSaved(req, target, config, locale, docs, true)),
           ...(errors.length ? { errors } : {}),
           // An empty list alone reads like a success. Payload also leaves out,
           // silently, documents the caller may not update, and a bulk publish

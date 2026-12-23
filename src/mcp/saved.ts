@@ -40,20 +40,22 @@ async function findLive(
             })
           ).docs;
     return found.filter((doc) => doc._status === "published");
-  } catch {
-    // The write is saved. A caller who may not read must not be told it failed.
+  } catch (err) {
+    // The write is saved, so it must not be answered as failed. Not being
+    // allowed to read is no fault; anything else is worth a trace.
+    if ((err as { status?: unknown }).status !== 403) {
+      req.payload.logger.warn({ err, msg: `Could not check what is live in ${target.slug}.` });
+    }
     return [];
   }
 }
 
-/** The answer to a publish or a create: the status Payload saved. */
-export function savedStatus(config: EntityConfig, docs: Saved[]): { status?: string } {
-  if (!hasDrafts(config) || docs.length === 0) return {};
-  return { status: docs.every((doc) => doc._status === "draft") ? "draft" : "published" };
-}
-
-/** The answer to a draft update, which leaves a published version live. */
-export async function savedDraft(
+/**
+ * The status an update answers with, as Payload saved it, and a note when a
+ * draft left a published version live. Several documents count as a draft when
+ * any of them is, so the answer never says live of one that isn't.
+ */
+export async function describeSaved(
   req: PayloadRequest,
   target: Target,
   config: EntityConfig,
@@ -62,7 +64,9 @@ export async function savedDraft(
   bulk = false,
 ): Promise<{ status?: string; note?: string }> {
   if (!hasDrafts(config) || docs.length === 0) return {};
-  const live = await findLive(req, target, locale, docs);
+  const drafts = docs.filter((doc) => doc._status === "draft");
+  if (drafts.length === 0) return { status: "published" };
+  const live = await findLive(req, target, locale, drafts);
   if (live.length === 0) return { status: "draft" };
   return {
     status: "draft",

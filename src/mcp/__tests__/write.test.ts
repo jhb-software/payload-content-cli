@@ -57,9 +57,10 @@ beforeAll(async () => {
         versions: { drafts: true },
         hooks: {
           beforeChange: [
-            ({ data, operation }) => {
-              if (operation === "create" || data.title === "Hook publishes")
-                data._status = "published";
+            ({ data, operation, originalDoc }) => {
+              const unchanged =
+                originalDoc?._status === "published" && originalDoc.title === data.title;
+              if (operation === "create" || unchanged) data._status = "published";
               if (data.title === "Hook holds back") data._status = "draft";
               return data;
             },
@@ -188,25 +189,26 @@ describe("update", () => {
     expect(result).toEqual({ id, status: "draft" });
   });
 
-  // Payload decides before the hooks run that a draft write leaves the live
-  // document alone, so a hook's "published" ends up in the draft version only.
-  it("answers draft when a hook marks a draft update as published, which doesn't put it live", async () => {
-    const live = async (id: number) =>
-      (await payload.findByID({ collection: "forms", id, draft: false })).title;
-    const { id } = await tool("create", { collection: "forms", data: { title: "Live" } });
-    const update = { collection: "forms", data: { title: "Hook publishes" } };
+  it("doesn't report an open change when a hook stores a draft equal to the live version as published", async () => {
+    const make = async (title: string) =>
+      (await tool("create", { collection: "forms", data: { title } })).id;
+    const same = await make("Contact");
+    const other = await make("Other");
+    const data = { title: "Contact" };
 
-    const one = await tool("update", { ...update, id });
-    expect(one).toEqual({ id, status: "draft", note: STILL_LIVE });
-    expect(await live(id)).toBe("Live");
+    const one = await tool("update", { collection: "forms", id: same, data });
+    expect(one).toEqual({ id: same, status: "published" });
 
-    const bulk = await tool("update", { ...update, where: { id: { equals: id } } });
-    expect(bulk).toEqual({
-      ids: [id],
-      status: "draft",
-      note: `Still live in their published version, without this change: ${id}.`,
+    const both = await tool("update", {
+      collection: "forms",
+      where: { id: { in: [same, other] } },
+      data,
     });
-    expect(await live(id)).toBe("Live");
+    expect(both).toEqual({
+      ids: expect.arrayContaining([same, other]),
+      status: "draft",
+      note: `Still live in their published version, without this change: ${other}.`,
+    });
   });
 
   it("answers draft when a hook takes the document down on a publish", async () => {

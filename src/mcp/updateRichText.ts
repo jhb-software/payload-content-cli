@@ -13,7 +13,7 @@ import {
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { explainMissingPath } from "./missingPath.js";
 import { findAddedProblem, isBlockNode, isRecord } from "./richTextChecks.js";
-import { describeSaved, savedSelect } from "./saved.js";
+import { describeSaved } from "./saved.js";
 import { errorMessage, hasDrafts, openTarget, type WriteContext } from "./target.js";
 
 const editSchema = z.object({
@@ -358,7 +358,6 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
         const write = {
           data,
           depth: 0,
-          select: savedSelect(config),
           draft,
           locale,
           fallbackLocale: false,
@@ -373,7 +372,7 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
         return jsonResult({
           results,
           ...(shifted ? { shifted: true } : {}),
-          ...(await describeSaved(req, target, config, locale, [saved])),
+          ...(await describeSaved(req, target, config, locale, draft, [saved])),
         });
       } catch (err) {
         return errorResult(errorMessage(err, written));

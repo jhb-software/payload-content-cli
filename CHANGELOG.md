@@ -4,7 +4,9 @@
 
 ### Fixes
 
-- MCP `create` and `update` answer with the status that was saved, not the one asked for, which an app's hooks may change. `updateRichText` answers with it too. A draft saved over a published version adds a `note` that this version is still live, and a bulk update that changes nothing no longer answers with a `status`. The write's `afterChange` hooks now get `_status` in `doc` besides `id`.
+- MCP `create` and `update` answer with the status that was saved, not the one asked for, which an app's hooks may change. `updateRichText` answers with it too. A draft saved over a published version adds a `note` that this version is still live, and a bulk update that changes nothing no longer answers with a `status`.
+- MCP `update` and `updateRichText` no longer lose content of a global with drafts: publishing one saved an empty latest version, so a later draft and publish through the tools cleared the live fields, array rows included.
+- `afterChange` hooks get the whole document from the MCP `create`, `update` and `updateRichText`, as from any other write, instead of only its `id`.
 
 ## 0.7.0-beta.0
 

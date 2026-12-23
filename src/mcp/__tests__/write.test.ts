@@ -4,6 +4,7 @@ import { createMcpContentTools, type McpContentToolsOptions } from "../index.js"
 import { boot, call, open, toolNamed } from "./payload.js";
 
 let payload: Payload;
+const revalidated: string[] = [];
 
 beforeAll(async () => {
   payload = await boot("mcp-write", {
@@ -69,6 +70,28 @@ beforeAll(async () => {
         fields: [{ name: "title", type: "text" }],
       },
       {
+        // Like a cache revalidation hook: it needs the document, not just its id.
+        slug: "routes",
+        access: open,
+        versions: { drafts: true },
+        hooks: {
+          afterChange: [
+            ({ doc }) => {
+              if (doc._status === "published") revalidated.push(`/${doc.slug}`);
+            },
+          ],
+        },
+        fields: [{ name: "slug", type: "text" }],
+      },
+      {
+        // Hides the status, as field access or a hook of the app may.
+        slug: "memos",
+        access: open,
+        versions: { drafts: true },
+        hooks: { afterRead: [({ doc: { _status, ...doc } }) => doc] },
+        fields: [{ name: "title", type: "text" }],
+      },
+      {
         slug: "submissions",
         access: { ...open, read: () => false },
         versions: { drafts: true },
@@ -103,6 +126,16 @@ beforeAll(async () => {
     ],
     experimental: { localizeStatus: true },
     globals: [
+      {
+        slug: "banner",
+        access: open,
+        versions: { drafts: true },
+        fields: [
+          { name: "note", type: "text" },
+          { name: "other", type: "text" },
+          { name: "rows", type: "array", fields: [{ name: "label", type: "text" }] },
+        ],
+      },
       {
         slug: "footer",
         access: open,
@@ -363,6 +396,47 @@ describe("update", () => {
 
     const forced = await tool("update", { ...args, overwriteDraft: true });
     expect(forced).toEqual({ ids: [id], status: "published" });
+  });
+
+  it("gives the app's afterChange hooks the whole document", async () => {
+    const { id } = await tool("create", {
+      collection: "routes",
+      data: { slug: "about" },
+      draft: false,
+    });
+    await tool("update", { collection: "routes", id, data: { slug: "team" }, draft: false });
+
+    expect(revalidated).toEqual(["/about", "/team"]);
+  });
+
+  it("doesn't call a draft published when the app hides its status", async () => {
+    const { id } = await payload.create({
+      collection: "memos",
+      data: { title: "Live", _status: "published" } as never,
+    });
+
+    const updated = await tool("update", { collection: "memos", id, data: { title: "Draft" } });
+    const created = await tool("create", { collection: "memos", data: { title: "New" } });
+
+    expect(updated).toEqual({ id, status: "draft" });
+    expect(created).toEqual({ id: expect.any(Number), status: "draft" });
+  });
+
+  // Payload saves what a global's write returns as its next version.
+  it("keeps a global's other fields through a publish, a draft and another publish", async () => {
+    await payload.updateGlobal({
+      slug: "banner",
+      data: { note: "1", other: "o", rows: [{ label: "row" }], _status: "published" } as never,
+    });
+    const update = (data: Record<string, unknown>, draft: boolean) =>
+      tool("update", { collection: "globals/banner", data, draft });
+
+    await update({ note: "2" }, false);
+    await update({ other: "o2" }, true);
+    await update({ note: "3" }, false);
+
+    const live = await payload.findGlobal({ slug: "banner", draft: false });
+    expect(live).toMatchObject({ note: "3", other: "o2", rows: [{ label: "row" }] });
   });
 
   it("updates a global addressed as globals/<slug>", async () => {

@@ -13,6 +13,7 @@ import {
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { explainMissingPath } from "./missingPath.js";
 import { findAddedProblem, isBlockNode, isRecord } from "./richTextChecks.js";
+import { describeSaved } from "./saved.js";
 import { errorMessage, hasDrafts, openTarget, type WriteContext } from "./target.js";
 
 const editSchema = z.object({
@@ -364,12 +365,15 @@ export function updateRichTextTool(options: McpContentToolsOptions = {}): McpToo
           req,
         } as const;
         written = { req, locale, publish: guardDraft };
-        if (target.kind === "global") {
-          await req.payload.updateGlobal({ slug: target.slug, select: {}, ...write });
-        } else {
-          await req.payload.update({ collection: target.slug, id: id!, select: {}, ...write });
-        }
-        return jsonResult({ results, ...(shifted ? { shifted: true } : {}) });
+        const saved =
+          target.kind === "global"
+            ? await req.payload.updateGlobal({ slug: target.slug, ...write })
+            : await req.payload.update({ collection: target.slug, id: id!, ...write });
+        return jsonResult({
+          results,
+          ...(shifted ? { shifted: true } : {}),
+          ...(await describeSaved(req, target, config, locale, draft, [saved])),
+        });
       } catch (err) {
         return errorResult(errorMessage(err, written));
       }

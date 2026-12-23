@@ -14,6 +14,7 @@ import { hydrateRichText, objectsIn, richTextFieldsIn } from "./richTextData.js"
 import { findAddedProblem } from "./richTextChecks.js";
 import { selectFields } from "./dataFields.js";
 import { relationshipRefusal } from "./relationships.js";
+import { describeSaved } from "./saved.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
 import {
   errorMessage,
@@ -43,7 +44,7 @@ const writeAnnotations = {
 const createParameters = {
   collection: z.string().describe("Collection slug."),
   data: jsonObject().describe(
-    "Field values. Read the entity schema first; leave out virtual (read-only) fields. Rich text: a list of nodes, as find shows them or as updateRichText shorthand.",
+    "Field values. Read the entity schema first; leave out virtual (read-only) fields. _status is ignored: draft decides. Rich text: a list of nodes, as find shows them or as updateRichText shorthand.",
   ),
   locale: localeArg,
   draft: z
@@ -61,7 +62,7 @@ const updateParameters = {
     .optional()
     .describe("Instead of id: update every document this Payload query matches."),
   data: jsonObject().describe(
-    "Only the fields to change. An array or blocks field takes every row you keep, each with its id (an id alone keeps a row as stored, at any depth); a row without one is new. Rich text: a list of nodes, as for create.",
+    "Only the fields to change. An array or blocks field takes every row you keep, each with its id (an id alone keeps a row as stored, at any depth); a row without one is new. _status is ignored: draft decides, and this tool can't unpublish. Rich text: a list of nodes, as for create.",
   ),
   locale: localeArg,
   draft: z
@@ -213,7 +214,7 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
   return {
     name: "create",
     description:
-      "Create a document in a collection, as an unpublished draft unless draft:false. Answers with its id.",
+      "Create a document in a collection, as an unpublished draft unless draft:false. Answers with its id and saved status.",
     annotations: { title: "Create content", ...writeAnnotations },
     parameters: createParameters,
     handler: async (args, req) => {
@@ -245,11 +246,13 @@ export function createTool(options: McpContentToolsOptions = {}): McpTool {
           draft,
           locale,
           depth: 0,
-          select: {},
           overrideAccess: false,
           req,
         });
-        return jsonResult(drafts ? { id: doc.id, status: data._status } : { id: doc.id });
+        return jsonResult({
+          id: doc.id,
+          ...(drafts ? { status: doc._status ?? data._status } : {}),
+        });
       } catch (err) {
         return errorResult(errorMessage(err, written));
       }
@@ -333,7 +336,6 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         const problem = await prepareRichText(req, target, config, data, stored);
         if (problem) return errorResult(problem);
         if (drafts) data._status = draft ? "draft" : "published";
-        const status = drafts ? { status: data._status } : {};
         const write = {
           data,
           draft,
@@ -342,7 +344,6 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
           // the fallback back into this locale's untranslated fields.
           fallbackLocale: false as const,
           depth: 0,
-          select: {},
           overrideAccess: false,
           context: parsed.replaceRows ? { [ALLOW_SHARED_ROW_REPLACEMENT]: true } : undefined,
           req,
@@ -350,12 +351,15 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
 
         written = { req, locale, publish: drafts && !draft };
         if (target.kind === "global") {
-          await req.payload.updateGlobal({ slug: target.slug, ...write });
-          return jsonResult(status);
+          const doc = await req.payload.updateGlobal({ slug: target.slug, ...write });
+          return jsonResult(await describeSaved(req, target, config, locale, draft, [doc]));
         }
         if (id !== undefined) {
-          await req.payload.update({ collection: target.slug, id, ...write });
-          return jsonResult({ id, ...status });
+          const doc = await req.payload.update({ collection: target.slug, id, ...write });
+          return jsonResult({
+            id,
+            ...(await describeSaved(req, target, config, locale, draft, [doc])),
+          });
         }
 
         if (drafts && !draft && !parsed.overwriteDraft) {
@@ -373,7 +377,7 @@ export function updateTool(options: McpContentToolsOptions = {}): McpTool {
         });
         return jsonResult({
           ids: docs.map((doc) => doc.id),
-          ...status,
+          ...(await describeSaved(req, target, config, locale, draft, docs, true)),
           ...(errors.length ? { errors } : {}),
           // An empty list alone reads like a success. Payload also leaves out,
           // silently, documents the caller may not update, and a bulk publish

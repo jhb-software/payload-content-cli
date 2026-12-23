@@ -423,7 +423,7 @@ describe("update with rich text as find shows it", () => {
 
     const result = await tool("update", { collection: "posts", id, data: { content } });
 
-    expect(result).toEqual({ id, status: "draft" });
+    expect(result).toMatchObject({ id, status: "draft" });
     expect(await readPost(id, true)).toBe(before);
   });
 
@@ -458,7 +458,7 @@ describe("create and update with rich text", () => {
       },
     });
 
-    expect(result).toEqual({ id, status: "draft" });
+    expect(result).toMatchObject({ id, status: "draft" });
     expect((await find({ collection: "posts", id })).content).toEqual([
       "content.0 h2: Visa",
       "content.1 p: Apply early.",
@@ -1264,6 +1264,7 @@ describe("updateRichText with several edits", () => {
         { inserted: "content.6 p: Book early." },
       ],
       shifted: true,
+      status: "draft",
     });
   });
 
@@ -1621,6 +1622,26 @@ describe("updateRichText with several edits", () => {
     expect(await outline(id)).toEqual(["content.0 p: One", "content.1 p: Two"]);
   });
 
+  it("says the edits are a draft while the published version is still live", async () => {
+    const post = await payload.create({
+      collection: "posts",
+      data: { content: richText(buildParagraph("Old")), _status: "published" } as never,
+      locale: "en",
+    });
+
+    const answer = await batch({
+      collection: "posts",
+      id: post.id,
+      edits: [{ path: "content.0.children.0.text", operation: "set", value: "New" }],
+    });
+
+    expect(answer).toEqual({
+      results: [{ set: "content.0.children.0.text" }],
+      status: "draft",
+      note: "The published version is still live, without this change.",
+    });
+  });
+
   it("publishes several edits together with draft:false", async () => {
     const post = await payload.create({
       collection: "posts",
@@ -1670,6 +1691,7 @@ describe("updateRichText with several edits", () => {
 
     expect(answer).toEqual({
       results: [{ set: "content.0.children.0.text" }, { inserted: "sections.0.body.0 p: Started" }],
+      status: "draft",
     });
     const saved = await payload.findByID({ collection: "articles", id: article.id, draft: true });
     expect(JSON.stringify(saved.content)).toContain('"text":"New"');

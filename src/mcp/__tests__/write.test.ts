@@ -4,6 +4,7 @@ import { createMcpContentTools, type McpContentToolsOptions } from "../index.js"
 import { boot, call, open, toolNamed } from "./payload.js";
 
 let payload: Payload;
+const revalidated: string[] = [];
 
 beforeAll(async () => {
   payload = await boot("mcp-write", {
@@ -51,6 +52,52 @@ beforeAll(async () => {
       },
       { slug: "authors", access: open, fields: [{ name: "name", type: "text" }] },
       {
+        // An app hook decides the status, whatever the write asks for.
+        slug: "forms",
+        access: open,
+        versions: { drafts: true },
+        hooks: {
+          beforeChange: [
+            ({ data, operation, originalDoc }) => {
+              const unchanged =
+                originalDoc?._status === "published" && originalDoc.title === data.title;
+              if (operation === "create" || unchanged) data._status = "published";
+              if (data.title === "Hook holds back") data._status = "draft";
+              return data;
+            },
+          ],
+        },
+        fields: [{ name: "title", type: "text" }],
+      },
+      {
+        // Like a cache revalidation hook: it needs the document, not just its id.
+        slug: "routes",
+        access: open,
+        versions: { drafts: true },
+        hooks: {
+          afterChange: [
+            ({ doc }) => {
+              if (doc._status === "published") revalidated.push(`/${doc.slug}`);
+            },
+          ],
+        },
+        fields: [{ name: "slug", type: "text" }],
+      },
+      {
+        // Hides the status, as field access or a hook of the app may.
+        slug: "memos",
+        access: open,
+        versions: { drafts: true },
+        hooks: { afterRead: [({ doc: { _status, ...doc } }) => doc] },
+        fields: [{ name: "title", type: "text" }],
+      },
+      {
+        slug: "submissions",
+        access: { ...open, read: () => false },
+        versions: { drafts: true },
+        fields: [{ name: "title", type: "text" }],
+      },
+      {
         slug: "notes",
         access: open,
         versions: { drafts: { localizeStatus: true } },
@@ -80,6 +127,16 @@ beforeAll(async () => {
     experimental: { localizeStatus: true },
     globals: [
       {
+        slug: "banner",
+        access: open,
+        versions: { drafts: true },
+        fields: [
+          { name: "note", type: "text" },
+          { name: "other", type: "text" },
+          { name: "rows", type: "array", fields: [{ name: "label", type: "text" }] },
+        ],
+      },
+      {
         slug: "footer",
         access: open,
         versions: { drafts: true },
@@ -99,6 +156,8 @@ function tool(name: string, args: Record<string, unknown>, options?: McpContentT
 
 const read = (id: number, draft: boolean) =>
   payload.findByID({ collection: "posts", id, draft, locale: "en", depth: 0 });
+
+const STILL_LIVE = "The published version is still live, without this change.";
 
 async function publishedPost(title: string, slug = "post") {
   const post = await payload.create({
@@ -135,6 +194,12 @@ describe("create", () => {
     expect(result.error).toMatch(/required/i);
   });
 
+  it("answers with the status an app's hook saved, not the one it asked for", async () => {
+    const result = await tool("create", { collection: "forms", data: { title: "Contact" } });
+
+    expect(result).toEqual({ id: expect.any(Number), status: "published" });
+  });
+
   it("creates in a collection without drafts", async () => {
     const result = await tool("create", { collection: "authors", data: { name: "Ada" } });
 
@@ -149,12 +214,107 @@ describe("create", () => {
 });
 
 describe("update", () => {
+  it("doesn't call a document live that was never published", async () => {
+    const { id } = await tool("create", { collection: "posts", data: { title: "New" } });
+
+    const result = await tool("update", { collection: "posts", id, data: { title: "Newer" } });
+
+    expect(result).toEqual({ id, status: "draft" });
+  });
+
+  it("doesn't report an open change when a hook stores a draft equal to the live version as published", async () => {
+    const make = async (title: string) =>
+      (await tool("create", { collection: "forms", data: { title } })).id;
+    const same = await make("Contact");
+    const other = await make("Other");
+    const data = { title: "Contact" };
+
+    const one = await tool("update", { collection: "forms", id: same, data });
+    expect(one).toEqual({ id: same, status: "published" });
+
+    const both = await tool("update", {
+      collection: "forms",
+      where: { id: { in: [same, other] } },
+      data,
+    });
+    expect(both).toEqual({
+      ids: expect.arrayContaining([same, other]),
+      status: "draft",
+      note: `Still live in their published version, without this change: ${other}.`,
+    });
+  });
+
+  it("answers draft when a hook takes the document down on a publish", async () => {
+    const { id } = await tool("create", { collection: "forms", data: { title: "Live" } });
+
+    const result = await tool("update", {
+      collection: "forms",
+      id,
+      data: { title: "Hook holds back" },
+      draft: false,
+    });
+
+    expect(result).toEqual({ id, status: "draft" });
+    const live = await payload.findByID({ collection: "forms", id, draft: false });
+    expect(live._status).toBe("draft");
+  });
+
+  it("names the documents a bulk draft leaves live, and only those", async () => {
+    const live = await publishedPost("Live", "bulk-mixed");
+    const { id: draft } = await tool("create", {
+      collection: "posts",
+      data: { title: "New", slug: "bulk-mixed" },
+    });
+
+    const result = await tool("update", {
+      collection: "posts",
+      where: { slug: { equals: "bulk-mixed" } },
+      data: { title: "Same" },
+    });
+
+    expect(result).toEqual({
+      ids: expect.arrayContaining([live, draft]),
+      status: "draft",
+      note: `Still live in their published version, without this change: ${live}.`,
+    });
+  });
+
+  it("with a status per locale, says a locale is live only where it is published", async () => {
+    const { id } = await payload.create({
+      collection: "notes",
+      data: { title: "Live", _status: "published" } as never,
+      locale: "en",
+    });
+    const save = (locale: string) =>
+      tool("update", { collection: "notes", id, locale, data: { title: "Draft" } });
+
+    expect(await save("en")).toEqual({ id, status: "draft", note: STILL_LIVE });
+    expect(await save("de")).toEqual({ id, status: "draft" });
+  });
+
+  it("still reports a saved draft when the caller may not read the collection", async () => {
+    const { id } = await payload.create({ collection: "submissions", data: { title: "A" } });
+
+    const result = await tool("update", { collection: "submissions", id, data: { title: "B" } });
+
+    expect(result).toEqual({ id, status: "draft" });
+  });
+
+  it("says a global's published version is still live after a draft save", async () => {
+    await payload.updateGlobal({ slug: "footer", data: { note: "Live", _status: "published" } });
+
+    const result = await tool("update", { collection: "globals/footer", data: { note: "Draft" } });
+
+    expect(result).toEqual({ status: "draft", note: STILL_LIVE });
+    expect((await payload.findGlobal({ slug: "footer", draft: false })).note).toBe("Live");
+  });
+
   it("saves a draft by default, leaving the live version alone", async () => {
     const id = await publishedPost("Live");
 
     const result = await tool("update", { collection: "posts", id, data: { title: "Draft" } });
 
-    expect(result).toEqual({ id, status: "draft" });
+    expect(result).toEqual({ id, status: "draft", note: STILL_LIVE });
     expect((await read(id, true)).title).toBe("Draft");
     expect((await read(id, false)).title).toBe("Live");
   });
@@ -184,7 +344,7 @@ describe("update", () => {
       data: { title: "Same" },
     });
 
-    expect(result).toEqual({ ids: expect.arrayContaining([a, b]), status: "draft" });
+    expect(result).toMatchObject({ ids: expect.arrayContaining([a, b]), status: "draft" });
     expect((await read(b, true)).title).toBe("Same");
   });
 
@@ -197,7 +357,6 @@ describe("update", () => {
 
     expect(result).toEqual({
       ids: [],
-      status: "draft",
       note: "Nothing changed: where matches no document in posts that you may update.",
     });
   });
@@ -216,7 +375,6 @@ describe("update", () => {
 
     expect(result).toEqual({
       ids: [],
-      status: "published",
       note: "Nothing changed: where matches no published document in posts that you may update.",
     });
   });
@@ -240,10 +398,51 @@ describe("update", () => {
     expect(forced).toEqual({ ids: [id], status: "published" });
   });
 
+  it("gives the app's afterChange hooks the whole document", async () => {
+    const { id } = await tool("create", {
+      collection: "routes",
+      data: { slug: "about" },
+      draft: false,
+    });
+    await tool("update", { collection: "routes", id, data: { slug: "team" }, draft: false });
+
+    expect(revalidated).toEqual(["/about", "/team"]);
+  });
+
+  it("doesn't call a draft published when the app hides its status", async () => {
+    const { id } = await payload.create({
+      collection: "memos",
+      data: { title: "Live", _status: "published" } as never,
+    });
+
+    const updated = await tool("update", { collection: "memos", id, data: { title: "Draft" } });
+    const created = await tool("create", { collection: "memos", data: { title: "New" } });
+
+    expect(updated).toEqual({ id, status: "draft" });
+    expect(created).toEqual({ id: expect.any(Number), status: "draft" });
+  });
+
+  // Payload saves what a global's write returns as its next version.
+  it("keeps a global's other fields through a publish, a draft and another publish", async () => {
+    await payload.updateGlobal({
+      slug: "banner",
+      data: { note: "1", other: "o", rows: [{ label: "row" }], _status: "published" } as never,
+    });
+    const update = (data: Record<string, unknown>, draft: boolean) =>
+      tool("update", { collection: "globals/banner", data, draft });
+
+    await update({ note: "2" }, false);
+    await update({ other: "o2" }, true);
+    await update({ note: "3" }, false);
+
+    const live = await payload.findGlobal({ slug: "banner", draft: false });
+    expect(live).toMatchObject({ note: "3", other: "o2", rows: [{ label: "row" }] });
+  });
+
   it("updates a global addressed as globals/<slug>", async () => {
     const result = await tool("update", { collection: "globals/footer", data: { note: "Hi" } });
 
-    expect(result).toEqual({ status: "draft" });
+    expect(result).toMatchObject({ status: "draft" });
     expect((await payload.findGlobal({ slug: "footer", draft: true })).note).toBe("Hi");
   });
 

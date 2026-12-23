@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- MCP `find` with a `path` or `select` and `update` no longer fail on MongoDB with "Path collision" when blocks share a field name, such as an array in one and a relationship in another.
+- MCP `find` with a `select` no longer returns the blocks of a global, or blocks inside a block, as an empty list on MongoDB. A `select` naming single blocks returns the whole blocks field there.
+
 ## 0.7.0-beta.1
 
 ### Fixes

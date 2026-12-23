@@ -12,7 +12,7 @@ import {
 import { errorResult, jsonResult, type McpTool } from "./result.js";
 import { hydrateRichText, objectsIn, richTextFieldsIn } from "./richTextData.js";
 import { findAddedProblem } from "./richTextChecks.js";
-import { selectFields } from "./dataFields.js";
+import { readSelect } from "./dataFields.js";
 import { relationshipRefusal } from "./relationships.js";
 import { describeSaved } from "./saved.js";
 import { findLeftOutRows, findRowFields, restoreBlockTypes } from "./rows.js";
@@ -144,10 +144,10 @@ async function readStored(
     draft: true,
     locale,
     fallbackLocale: false,
-    select: selectFields(
+    select: readSelect(
+      req.payload,
       config.fields,
       Object.fromEntries(Object.keys(data).map((key) => [key, true])),
-      req.payload.config.blocks ?? [],
     ),
     overrideAccess: false,
     req,

@@ -1,6 +1,13 @@
 /** Walking `create` and `update` data by schema, and naming what a read selects. */
 
-import type { Block, Field, FieldAffectingData, SelectIncludeType, SelectType } from "payload";
+import type {
+  Block,
+  Field,
+  FieldAffectingData,
+  Payload,
+  SelectIncludeType,
+  SelectType,
+} from "payload";
 import { fieldAffectsData, getSelectMode, tabHasName } from "payload/shared";
 
 type Data = Record<string, unknown>;
@@ -187,25 +194,45 @@ type Mode = "include" | "exclude";
  * texts and numbers. A select that names the array's fields reads them.
  *
  * Drop once payloadcms/payload#20079 is fixed in the lowest supported Payload:
- * delete `selectFields`, `pick` and `inside`, and pass the select to Payload
- * as is where they are called (`find` for `path` and `select`, `readStored`
- * in write.ts).
+ * delete `Walk.expand` and `Walk.within`, and pass the select to Payload as is
+ * on Drizzle. MongoDB still needs `readSelect`.
  *
  * `extraKeys`: what Payload returns besides the schema's fields, such as a
- * global's `globalType`, kept as the select asks.
+ * global's `globalType`, kept as the select asks. `expand: false` is for
+ * MongoDB, see `readSelect`.
  */
 export function selectFields(
   fields: Field[],
   select: SelectType,
   configBlocks: Block[],
   extraKeys: string[] = [],
+  expand = true,
 ): SelectIncludeType {
   const mode = getSelectMode(select);
-  const out = pick(fields, select, mode, { configBlocks, within: new Set() });
+  const out = pick(fields, select, mode, { configBlocks, expand, within: new Set() });
   for (const key of extraKeys) {
     if (select[key] === true || (mode === "exclude" && select[key] === undefined)) out[key] = true;
   }
   return out;
+}
+
+/**
+ * The select a read passes to Payload. MongoDB can't read a blocks field by
+ * block: blocks share the paths of their fields, so it refuses some selects
+ * ("Path collision"), and Payload drops rows whose `blockType` it didn't read.
+ * There, a blocks field is read whole and other whole fields stay `true`.
+ *
+ * The dropped rows are payloadcms/payload#20738. Its fix alone doesn't make
+ * this unnecessary: the path collisions remain.
+ */
+export function readSelect(
+  payload: Payload,
+  fields: Field[],
+  select: SelectType,
+  extraKeys: string[] = [],
+): SelectType {
+  const expand = payload.db.name !== "mongoose";
+  return selectFields(fields, select, payload.config.blocks ?? [], extraKeys, expand);
 }
 
 /** What a field nests: the fields of a group, named tab or array row, or a blocks field's blocks. */
@@ -213,6 +240,8 @@ type Nested = { fields: Field[] } | { blocks: Block[] } | undefined;
 
 type Walk = {
   configBlocks: Block[];
+  /** Whether to name every field inside one selected as a whole, and read blocks by slug. */
+  expand: boolean;
   /** The blocks the walk is inside of, so a block that nests itself ends the walk. */
   within: Set<string>;
 };
@@ -258,7 +287,7 @@ function inside(
   mode: Mode,
   walk: Walk,
 ): SelectIncludeType | true {
-  if (!nested) return true;
+  if (!nested || (!walk.expand && (!select || "blocks" in nested))) return true;
   if ("fields" in nested) return pick(nested.fields, select, mode, walk);
   const out: SelectIncludeType = {};
   for (const block of nested.blocks) {

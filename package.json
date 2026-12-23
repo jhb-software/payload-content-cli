@@ -89,6 +89,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@payloadcms/db-mongodb": "3.97.0",
     "@payloadcms/db-sqlite": "3.97.0",
     "@payloadcms/richtext-lexical": "3.97.0",
     "@tsconfig/node22": "^22.0.8",

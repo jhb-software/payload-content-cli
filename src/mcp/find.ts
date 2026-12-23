@@ -3,7 +3,7 @@ import { z } from "zod/v3";
 import { LexicalError, readAtPath, searchRichText } from "../lexical/index.js";
 import { outlineRichText } from "../lexical/view.js";
 import { getEntitySchema, type FieldSchema } from "../plugin/index.js";
-import { selectFields } from "./dataFields.js";
+import { readSelect } from "./dataFields.js";
 import { explainMissingPath } from "./missingPath.js";
 import { jsonObject, pickLocale, toObject, type McpContentToolsOptions } from "./options.js";
 import { errorResult, jsonResult, type McpTool } from "./result.js";
@@ -97,16 +97,16 @@ export function findTool(options: McpContentToolsOptions = {}): McpTool {
           locale,
           // A path needs only its field.
           select: paths.length
-            ? selectFields(
+            ? readSelect(
+                req.payload,
                 config.fields,
                 Object.fromEntries(paths.map((p) => [p.split(".")[0], true])),
-                req.payload.config.blocks ?? [],
               )
             : select &&
-              selectFields(
+              readSelect(
+                req.payload,
                 config.fields,
                 select,
-                req.payload.config.blocks ?? [],
                 target.kind === "global" ? ["globalType"] : [],
               ),
           overrideAccess: false,

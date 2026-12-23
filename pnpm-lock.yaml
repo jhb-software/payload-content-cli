@@ -42,6 +42,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: ^21.3.0
         version: 21.3.0
+      '@payloadcms/db-mongodb':
+        specifier: 3.97.0
+        version: 3.97.0(payload@3.97.0(graphql@16.15.0)(typescript@7.0.2))
       '@payloadcms/db-sqlite':
         specifier: 3.97.0
         version: 3.97.0(payload@3.97.0(graphql@16.15.0)(typescript@7.0.2))

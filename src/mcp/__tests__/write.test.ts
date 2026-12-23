@@ -150,7 +150,11 @@ beforeAll(async () => {
   });
 });
 
-function tool(name: string, args: Record<string, unknown>, options?: McpContentToolsOptions) {
+/** Payload misses a draft saved in the same millisecond as the live version. */
+const nextMillisecond = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+async function tool(name: string, args: Record<string, unknown>, options?: McpContentToolsOptions) {
+  await nextMillisecond();
   return call(payload, toolNamed(createMcpContentTools(options), name), args);
 }
 
@@ -165,6 +169,7 @@ async function publishedPost(title: string, slug = "post") {
     data: { title, slug, _status: "published" } as never,
     locale: "en",
   });
+  await nextMillisecond();
   return post.id as number;
 }
 
@@ -575,6 +580,7 @@ describe("update", () => {
       data: { title: "Launch", teaser: "Soon", slug: "launch", _status: "published" } as never,
       locale: "en",
     });
+    await nextMillisecond();
     await payload.update({
       collection: "events",
       id,

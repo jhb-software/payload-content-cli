@@ -22,12 +22,16 @@ export const refusal = (promise: Promise<unknown>): Promise<string> =>
   );
 
 /** `key` keeps each test file's Payload apart in Payload's instance cache. */
-export function boot(key: string, config: Omit<Config, "db" | "secret">): Promise<Payload> {
+export function boot(
+  key: string,
+  config: Omit<Config, "db" | "secret">,
+  db: Config["db"] = sqliteAdapter({ client: { url: ":memory:" } }),
+): Promise<Payload> {
   return getPayload({
     key,
     config: buildConfig({
       secret: "test-secret",
-      db: sqliteAdapter({ client: { url: ":memory:" } }),
+      db,
       typescript: { autoGenerate: false },
       ...config,
     }),
